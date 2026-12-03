@@ -1,0 +1,46 @@
+# Fixed resource name, independent of the release and chart names.
+fullnameOverride: sink-opensearch
+
+image:
+  repository: sink-opensearch
+  pullPolicy: IfNotPresent
+  tag: "dev"
+
+# The sink consumes Kafka and takes no business traffic; port 9464 (SERVER_ADDR)
+# serves only /health and /metrics. The chart uses service.port as the
+# containerPort too, so it must match.
+service:
+  port: 9464
+
+# /health answers 503 once the event loop has not ticked for 30s. It does not
+# check Kafka or OpenSearch, so an outage there does not restart the pod.
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+
+# No secrets locally: compose runs OpenSearch with security disabled. Where it
+# is on, put OPENSEARCH_USERNAME and OPENSEARCH_PASSWORD (both or neither) in a
+# Secret and name it here.
+# envFromSecret: sink-opensearch-secrets
+
+# Overrides cac.toml (baked into the image): the key in upper case with `.`
+# replaced by `_`. Infra runs in docker-compose on the host, which pods reach
+# as host.docker.internal.
+env:
+  RUST_LOG: info
+  # The compose `k8s` listener; 19092 advertises localhost and fails from pods.
+  KAFKA_BOOTSTRAP_SERVERS: host.docker.internal:29092
+  # Its own group, so it does not split partitions with a sink run by cargo.
+  KAFKA_GROUP_ID: sink-opensearch-k8s
+  OPENSEARCH_URL: http://host.docker.internal:9200
+  # Left at the cac.toml values:
+  #   KAFKA_TOPICS      ^events\..*   (every workspace topic)
+  #   DLQ_TOPIC         dlq.events    (must already exist)
+  #   OPENSEARCH_INDEX  events-{org_id}-{workspace_id}; setting it here would
+  #                     disable the per-org overrides
+  #   SHUTDOWN_GRACE_MS 25000         (keep below the pod's 30s grace period)
