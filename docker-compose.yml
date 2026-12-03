@@ -33,22 +33,32 @@ services:
       - 1500M
       - --reserve-memory
       - 0M
+      # Three listeners: `internal` for other compose containers, `external`
+      # for clients on the host (localhost:19092), and `k8s` for pods in a
+      # local Kubernetes cluster (Rancher Desktop / Docker Desktop), which
+      # reach the host as host.docker.internal — a name the host itself
+      # cannot resolve, hence a listener of its own.
       - --kafka-addr
-      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092,k8s://0.0.0.0:29092
       - --advertise-kafka-addr
-      - internal://redpanda:9092,external://${REDPANDA_ADVERTISE_HOST:-localhost}:${REDPANDA_ADVERTISE_PORT:-19092}
+      - internal://redpanda:9092,external://${REDPANDA_ADVERTISE_HOST:-localhost}:${REDPANDA_ADVERTISE_PORT:-19092},k8s://host.docker.internal:29092
     ports:
       - "19092:19092"
+      - "29092:29092"
     volumes:
       - redpanda_data:/var/lib/redpanda
     healthcheck:
-      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy: true'"]
+      # rpk pads the value with spaces ("Healthy:      true"), so match any run.
+      test: ["CMD-SHELL", "rpk cluster health | grep -qE 'Healthy:[[:space:]]+true'"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  # MinIO stopped publishing community images (minio/minio is gone from Docker
+  # Hub); pgsty/minio is a community build of the same server, data format and
+  # env vars. Pinned: `latest` of a third-party image can change under us.
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -60,7 +70,8 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      # This image ships the MinIO client as `mcli`, not `mc`.
+      test: ["CMD", "mcli", "ready", "local"]
       interval: 5s
       timeout: 5s
       retries: 5
