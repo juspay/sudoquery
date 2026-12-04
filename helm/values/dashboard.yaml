@@ -1,0 +1,40 @@
+# Fixed resource name, independent of the release and chart names.
+fullnameOverride: dashboard-server
+
+image:
+  repository: dashboard-server
+  # This sets the pull policy for images.
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "dev"
+
+# dashboard-server listens on 0.0.0.0:3000 (DASHBOARD_BIND_ADDR). The chart uses
+# service.port as the containerPort too, so it must match.
+service:
+  port: 3000
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+
+# Secret holding the sensitive variables, created outside Helm:
+#   DATABASE_URL, KEYCLOAK_ADMIN_USER, KEYCLOAK_ADMIN_PASS (required — the server
+#   panics without them), plus CLICKHOUSE_ADMIN_PASSWORD,
+#   CLICKHOUSE_WORKSPACE_PASSWORD, ADMIN_API_TOKEN, LLM_API_KEY as needed.
+envFromSecret: dashboard-server-secrets
+
+# Non-sensitive settings. Infra runs in docker-compose on the host, which pods
+# reach as host.docker.internal; `localhost` inside a pod is the pod itself.
+env:
+  RUST_LOG: info
+  KEYCLOAK_URL: http://host.docker.internal:8080
+  CLICKHOUSE_URL: http://host.docker.internal:8123
+  CLICKHOUSE_ADMIN_URL: http://host.docker.internal:8123
+  # The compose `k8s` listener; 19092 advertises localhost and fails from pods.
+  KAFKA_BROKER_URL: host.docker.internal:29092
+  OPENSEARCH_URL: http://host.docker.internal:9200

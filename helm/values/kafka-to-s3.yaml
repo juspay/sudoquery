@@ -1,0 +1,50 @@
+# Fixed resource name, independent of the release and chart names.
+fullnameOverride: kafka-to-s3
+
+image:
+  repository: kafka-to-s3
+  pullPolicy: IfNotPresent
+  tag: "dev"
+
+# kafka-to-s3 is a Kafka consumer with no HTTP server: no Service, no port.
+service:
+  enabled: false
+
+# No HTTP endpoint to probe. null removes the chart's default httpGet probes;
+# if the process hits a fatal error it exits and Kubernetes restarts it.
+livenessProbe: null
+readinessProbe: null
+
+# S3 credentials, read by the AWS SDK's standard chain:
+#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+envFromSecret: kafka-to-s3-secrets
+
+# All configuration is env-only (no cac.toml); missing or invalid values fail
+# fast at boot naming the variable. Infra runs in docker-compose on the host,
+# which pods reach as host.docker.internal.
+env:
+  RUST_LOG: info
+
+  # --- Kafka (required) ---
+  # The compose `k8s` listener; 19092 advertises localhost and fails from pods.
+  KAFKA_BOOTSTRAP_SERVERS: host.docker.internal:29092
+  # Comma-separated; an entry starting with ^ is a regex. This matches every
+  # per-workspace topic (events.{org_id}.{workspace_id}).
+  KAFKA_TOPICS: '^events\..*'
+  KAFKA_GROUP_ID: k2s-local
+  # How soon a newly created workspace topic is picked up (default 30).
+  # KAFKA_METADATA_REFRESH_SECS: "30"
+
+  # --- S3 (bucket required; it must already exist, the service won't create it) ---
+  S3_BUCKET: events-archive
+  # Local MinIO from docker-compose. Drop these two for real AWS S3.
+  S3_ENDPOINT: http://host.docker.internal:9000
+  S3_FORCE_PATH_STYLE: "true"
+  # The SDK needs a region even for MinIO, for request signing.
+  AWS_REGION: us-east-1
+  # S3_PREFIX: archive
+
+  # --- Batching (small values so local runs flush quickly) ---
+  BATCH_MAX_EVENTS: "100"       # default 10000
+  FLUSH_INTERVAL_SECS: "10"     # default 60
+  # SOURCE_ID: local-k8s
