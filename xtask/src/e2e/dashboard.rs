@@ -20,6 +20,7 @@ use super::clickhouse::{ClickHouse, quote};
 use super::db::TestDb;
 use super::kafka::Kafka;
 use super::mock::{Mock, TestUser};
+use super::openfga::OpenFga;
 use super::opensearch::OpenSearch;
 use super::server::Service;
 use super::{Http, Response, run_cases, select};
@@ -64,6 +65,11 @@ pub(crate) struct Ctx {
     kafka: Kafka,
     clickhouse: ClickHouse,
     opensearch: OpenSearch,
+    openfga: OpenFga,
+    /// This run's OpenFGA store, shared by both servers.
+    store: String,
+    /// The environment the server runs with, to start another one.
+    server_env: Vec<(&'static str, String)>,
     /// Prefix of every workspace topic the servers create in this run.
     topic_prefix: String,
     /// Prefix of every workspace data stream the servers create in this run.
@@ -122,8 +128,9 @@ pub(crate) async fn run(filter: Option<&str>) -> anyhow::Result<bool> {
     let kafka = Kafka::connect().await?;
     let clickhouse = ClickHouse::connect().await?;
     let opensearch = OpenSearch::connect().await?;
+    let openfga = OpenFga::connect().await?;
     let db = TestDb::create().await?;
-    let outcome = run_with_db(&db, kafka, clickhouse, opensearch, &cases).await;
+    let outcome = run_with_db(&db, kafka, clickhouse, opensearch, openfga, &cases).await;
     db.drop_database().await?;
     outcome
 }
@@ -133,12 +140,14 @@ async fn run_with_db(
     kafka: Kafka,
     clickhouse: ClickHouse,
     opensearch: OpenSearch,
+    openfga: OpenFga,
     cases: &[&super::Case<Ctx>],
 ) -> anyhow::Result<bool> {
     let topic_prefix = format!(
         "e2e-dashboard-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     );
+    let store = topic_prefix.clone();
     // Under `events-*`, so the index template makes them data streams.
     let data_stream_prefix = format!("events-{topic_prefix}-");
     let mock = Mock::start().await?;
@@ -172,16 +181,13 @@ async fn run_with_db(
                 format!("{data_stream_prefix}{{org_id}}-{{workspace_id}}"),
             ),
             ("ADMIN_API_TOKEN", ADMIN_TOKEN.to_owned()),
+            ("OPENFGA_URL", openfga.grpc_url().to_owned()),
+            ("OPENFGA_STORE", store.clone()),
             ("RUST_LOG", "warn".to_owned()),
         ]
     };
-    let server = Service::start(
-        PACKAGE,
-        "DASHBOARD_BIND_ADDR",
-        None,
-        &env(clickhouse.password()),
-    )
-    .await?;
+    let server_env = env(clickhouse.password());
+    let server = Service::start(PACKAGE, "DASHBOARD_BIND_ADDR", None, &server_env).await?;
     let broken = Service::start(
         PACKAGE,
         "DASHBOARD_BIND_ADDR",
@@ -197,6 +203,9 @@ async fn run_with_db(
         kafka,
         clickhouse,
         opensearch,
+        openfga,
+        store,
+        server_env,
         topic_prefix,
         data_stream_prefix,
     };
@@ -222,7 +231,8 @@ async fn run_with_db(
         .opensearch
         .delete_data_streams(&ctx.data_stream_prefix)
         .await;
-    databases.and(topics).and(data_streams)?;
+    let store = ctx.openfga.delete_store(&ctx.store).await;
+    databases.and(topics).and(data_streams).and(store)?;
     Ok(passed)
 }
 
@@ -275,7 +285,7 @@ async fn drop_workspace_databases(ctx: &Ctx) -> anyhow::Result<()> {
 }
 
 cases![Ctx:
-    org_creation_returns_slug_and_admin_membership,
+    org_creation_returns_slug_and_owner_membership,
     org_ids_are_slugified_from_names,
     org_same_name_gets_distinct_ids,
     org_rejects_client_supplied_id,
@@ -294,11 +304,18 @@ cases![Ctx:
     workspace_deletion_drops_topic_database_user_and_data_stream,
     workspace_deletion_and_provisioning_exclude_each_other,
     workspace_queries_target_the_workspace_database,
+    org_viewers_see_workspaces_but_cannot_change_them,
+    org_admins_cannot_delete_workspaces_or_make_owners,
+    removed_org_members_lose_access,
+    workspace_members_stay_in_their_workspace,
+    unknown_orgs_and_workspaces_are_forbidden,
+    authz_sync_restores_lost_tuples,
+    new_stores_are_filled_from_postgres,
 ];
 
 // ============ Organizations ============
 
-async fn org_creation_returns_slug_and_admin_membership(ctx: &Ctx) -> anyhow::Result<()> {
+async fn org_creation_returns_slug_and_owner_membership(ctx: &Ctx) -> anyhow::Result<()> {
     let user = ctx.user("Alice Admin");
     let token = ctx.token(&user);
 
@@ -334,7 +351,7 @@ async fn org_creation_returns_slug_and_admin_membership(ctx: &Ctx) -> anyhow::Re
 
     let role = org_role(ctx, &user.sub, org_id).await?;
     ensure!(
-        role.as_deref() == Some("org_admin"),
+        role.as_deref() == Some("org_owner"),
         "creator role is {role:?}"
     );
 
@@ -348,7 +365,7 @@ async fn org_creation_returns_slug_and_admin_membership(ctx: &Ctx) -> anyhow::Re
         .find(|org| org["id"] == org_id)
         .with_context(|| format!("{org_id} missing from /my/organizations: {mine}"))?;
     ensure!(
-        listed["access_level"] == "org_admin",
+        listed["access_level"] == "org_owner",
         "unexpected listing {listed}"
     );
     Ok(())
@@ -610,10 +627,11 @@ async fn workspace_creation_validates_org_header(ctx: &Ctx) -> anyhow::Result<()
             vec![("X-Organization-Id", "Acme-Corp-x1y2z3")],
             400,
         ),
+        // Checked before the org loads, so an unknown org answers 403.
         (
             "unknown org",
             vec![("X-Organization-Id", "no-such-org-zzzzzz")],
-            404,
+            403,
         ),
     ] {
         let response = ctx
@@ -1052,6 +1070,370 @@ async fn workspace_queries_target_the_workspace_database(ctx: &Ctx) -> anyhow::R
         )
         .await?;
     expect_status(&response, 403)
+}
+
+// ============ Authorization ============
+
+async fn org_viewers_see_workspaces_but_cannot_change_them(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Viewer Org Owner"));
+    let org_id = create_org(ctx, &owner, "Viewer Org").await?;
+    let workspace_id = create_pending_workspace(ctx, &owner, &org_id, "Viewer Shop").await?;
+    let viewer = ctx.token(&ctx.user("Org Viewer"));
+    add_org_member(
+        ctx,
+        &owner,
+        &org_id,
+        &user_id(ctx, &viewer).await?,
+        "org_user",
+    )
+    .await?;
+    let org = [("X-Organization-Id", org_id.as_str())];
+    let workspace = [
+        ("X-Organization-Id", org_id.as_str()),
+        ("X-Workspace-Id", workspace_id.as_str()),
+    ];
+
+    expect_status(&ctx.get("/organization", Some(&viewer), &org).await?, 200)?;
+    expect_status(
+        &ctx.get("/workspace", Some(&viewer), &workspace).await?,
+        200,
+    )?;
+    let mine = ctx.get("/my/workspaces", Some(&viewer), &[]).await?;
+    expect_status(&mine, 200)?;
+    let mine = mine.json()?;
+    ensure!(
+        mine.as_array()
+            .is_some_and(|ws| ws.iter().any(|w| w["id"] == workspace_id.as_str())),
+        "{workspace_id} missing from the viewer's /my/workspaces: {mine}"
+    );
+
+    let rename = ctx
+        .http
+        .patch(
+            "/workspace",
+            Some(&viewer),
+            &workspace,
+            json!({ "name": "Renamed" }),
+        )
+        .await?;
+    expect_status(&rename, 403)?;
+    let create = ctx
+        .post(
+            "/workspaces",
+            Some(&viewer),
+            &org,
+            json!({ "name": "Viewer Made" }),
+        )
+        .await?;
+    expect_status(&create, 403)?;
+    expect_no_workspace(ctx, "Viewer Made").await
+}
+
+async fn org_admins_cannot_delete_workspaces_or_make_owners(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Admin Org Owner"));
+    let org_id = create_org(ctx, &owner, "Admin Org").await?;
+    let workspace_id = create_pending_workspace(ctx, &owner, &org_id, "Admin Shop").await?;
+    let admin = ctx.token(&ctx.user("Org Admin"));
+    add_org_member(
+        ctx,
+        &owner,
+        &org_id,
+        &user_id(ctx, &admin).await?,
+        "org_admin",
+    )
+    .await?;
+    let newcomer = user_id(ctx, &ctx.token(&ctx.user("Newcomer"))).await?;
+    let workspace = [
+        ("X-Organization-Id", org_id.as_str()),
+        ("X-Workspace-Id", workspace_id.as_str()),
+    ];
+
+    let rename = ctx
+        .http
+        .patch(
+            "/workspace",
+            Some(&admin),
+            &workspace,
+            json!({ "name": "Admin Renamed" }),
+        )
+        .await?;
+    expect_status(&rename, 200)?;
+
+    expect_status(
+        &delete_workspace(ctx, &admin, &org_id, &workspace_id).await?,
+        403,
+    )?;
+    let status = workspace_status(ctx, &workspace_id).await?;
+    ensure!(
+        status == "PENDING",
+        "a refused delete left the workspace {status}"
+    );
+
+    let make_owner = add_org_member_response(ctx, &admin, &org_id, &newcomer, "org_owner").await?;
+    expect_status(&make_owner, 403)?;
+    add_org_member(ctx, &admin, &org_id, &newcomer, "org_writer").await
+}
+
+async fn removed_org_members_lose_access(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Removing Owner"));
+    let org_id = create_org(ctx, &owner, "Removing Org").await?;
+    let member = ctx.token(&ctx.user("Removed Member"));
+    let member_id = user_id(ctx, &member).await?;
+    add_org_member(ctx, &owner, &org_id, &member_id, "org_user").await?;
+    let org = [("X-Organization-Id", org_id.as_str())];
+    expect_status(&ctx.get("/organization", Some(&member), &org).await?, 200)?;
+
+    let removed = ctx
+        .http
+        .delete(
+            &format!("/organization/members/{member_id}"),
+            Some(&owner),
+            &org,
+        )
+        .await?;
+    expect_status(&removed, 204)?;
+    expect_status(&ctx.get("/organization", Some(&member), &org).await?, 403)
+}
+
+async fn workspace_members_stay_in_their_workspace(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Split Owner"));
+    let org_id = create_org(ctx, &owner, "Split Org").await?;
+    let joined = create_pending_workspace(ctx, &owner, &org_id, "Joined Shop").await?;
+    let other = create_pending_workspace(ctx, &owner, &org_id, "Other Shop").await?;
+    let writer = ctx.token(&ctx.user("Workspace Writer"));
+    let added = ctx
+        .post(
+            "/workspace/members",
+            Some(&owner),
+            &[("X-Organization-Id", &org_id), ("X-Workspace-Id", &joined)],
+            json!({ "user_id": user_id(ctx, &writer).await?, "role": "workspace_writer" }),
+        )
+        .await?;
+    expect_status(&added, 201)?;
+    let joined_headers = [
+        ("X-Organization-Id", org_id.as_str()),
+        ("X-Workspace-Id", joined.as_str()),
+    ];
+    let other_headers = [
+        ("X-Organization-Id", org_id.as_str()),
+        ("X-Workspace-Id", other.as_str()),
+    ];
+
+    expect_status(
+        &ctx.get("/workspace", Some(&writer), &joined_headers)
+            .await?,
+        200,
+    )?;
+    let rename = ctx
+        .http
+        .patch(
+            "/workspace",
+            Some(&writer),
+            &joined_headers,
+            json!({ "name": "Writer Renamed" }),
+        )
+        .await?;
+    expect_status(&rename, 403)?;
+    expect_status(
+        &ctx.get("/workspace", Some(&writer), &other_headers).await?,
+        403,
+    )?;
+    let org = [("X-Organization-Id", org_id.as_str())];
+    expect_status(&ctx.get("/organization", Some(&writer), &org).await?, 403)
+}
+
+async fn unknown_orgs_and_workspaces_are_forbidden(ctx: &Ctx) -> anyhow::Result<()> {
+    let token = ctx.token(&ctx.user("Prober"));
+    let org = ctx
+        .get(
+            "/organization",
+            Some(&token),
+            &[("X-Organization-Id", "no-such-org-zzzzzz")],
+        )
+        .await?;
+    expect_status(&org, 403)?;
+    let workspace = ctx
+        .get(
+            "/workspace",
+            Some(&token),
+            &[("X-Workspace-Id", "no-such-workspace-zzzzzz")],
+        )
+        .await?;
+    expect_status(&workspace, 403)
+}
+
+async fn authz_sync_restores_lost_tuples(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Sync Owner"));
+    let owner_id = user_id(ctx, &owner).await?;
+    let org_id = create_org(ctx, &owner, "Sync Org").await?;
+    let org = [("X-Organization-Id", org_id.as_str())];
+
+    ctx.openfga
+        .delete_tuple(
+            &ctx.store,
+            &format!("user:{owner_id}"),
+            "owner",
+            &format!("organization:{org_id}"),
+        )
+        .await?;
+    expect_status(&ctx.get("/organization", Some(&owner), &org).await?, 403)?;
+
+    let refused = ctx.post("/admin/authz/sync", None, &[], json!({})).await?;
+    expect_status(&refused, 401)?;
+    let synced = ctx
+        .post(
+            "/admin/authz/sync",
+            None,
+            &[("X-Admin-Token", ADMIN_TOKEN)],
+            json!({}),
+        )
+        .await?;
+    expect_status(&synced, 200)?;
+    let report = synced.json()?;
+    ensure!(
+        report["written"].as_u64().is_some_and(|n| n >= 1),
+        "the sync restored nothing: {report}"
+    );
+    expect_status(&ctx.get("/organization", Some(&owner), &org).await?, 200)
+}
+
+async fn new_stores_are_filled_from_postgres(ctx: &Ctx) -> anyhow::Result<()> {
+    let owner = ctx.token(&ctx.user("Import Owner"));
+    let org_id = create_org(ctx, &owner, "Import Org").await?;
+    let workspace_id = create_pending_workspace(ctx, &owner, &org_id, "Import Shop").await?;
+    let admin = ctx.token(&ctx.user("Import Admin"));
+    add_org_member(
+        ctx,
+        &owner,
+        &org_id,
+        &user_id(ctx, &admin).await?,
+        "org_admin",
+    )
+    .await?;
+    let writer = ctx.token(&ctx.user("Import Writer"));
+    let added = ctx
+        .post(
+            "/workspace/members",
+            Some(&owner),
+            &[
+                ("X-Organization-Id", &org_id),
+                ("X-Workspace-Id", &workspace_id),
+            ],
+            json!({ "user_id": user_id(ctx, &writer).await?, "role": "workspace_writer" }),
+        )
+        .await?;
+    expect_status(&added, 201)?;
+    let outsider = ctx.token(&ctx.user("Import Outsider"));
+    user_id(ctx, &outsider).await?;
+
+    let store = format!("{}-import", ctx.store);
+    let env: Vec<(&str, String)> = ctx
+        .server_env
+        .iter()
+        .map(|(name, value)| match *name {
+            "OPENFGA_STORE" => (*name, store.clone()),
+            _ => (*name, value.clone()),
+        })
+        .collect();
+    let checked = match Service::start(PACKAGE, "DASHBOARD_BIND_ADDR", None, &env).await {
+        Ok(server) => {
+            let fresh = Http::new(format!("{}/api", server.base_url()));
+            let checked = expect_imported(
+                &fresh,
+                &owner,
+                &admin,
+                &writer,
+                &outsider,
+                &org_id,
+                &workspace_id,
+            )
+            .await;
+            if checked.is_err() {
+                server.print_log_tail();
+            }
+            checked
+        }
+        Err(e) => Err(e),
+    };
+    let deleted = ctx.openfga.delete_store(&store).await;
+    checked.and(deleted)
+}
+
+/// Asks a server whose store was just filled from Postgres what each user
+/// may do.
+async fn expect_imported(
+    http: &Http,
+    owner: &str,
+    admin: &str,
+    writer: &str,
+    outsider: &str,
+    org_id: &str,
+    workspace_id: &str,
+) -> anyhow::Result<()> {
+    let org = [("X-Organization-Id", org_id)];
+    let workspace = [
+        ("X-Organization-Id", org_id),
+        ("X-Workspace-Id", workspace_id),
+    ];
+    let rename = json!({ "name": "Imported Shop" });
+
+    expect_status(&http.get("/organization", Some(owner), &org).await?, 200)
+        .context("owner reads the org")?;
+    expect_status(
+        &http
+            .patch("/workspace", Some(admin), &workspace, rename.clone())
+            .await?,
+        200,
+    )
+    .context("org admin renames the workspace")?;
+    expect_status(
+        &http.get("/workspace", Some(writer), &workspace).await?,
+        200,
+    )
+    .context("workspace writer reads the workspace")?;
+    expect_status(
+        &http
+            .patch("/workspace", Some(writer), &workspace, rename)
+            .await?,
+        403,
+    )
+    .context("workspace writer renames the workspace")?;
+    expect_status(&http.get("/organization", Some(outsider), &org).await?, 403)
+        .context("outsider reads the org")
+}
+
+/// The dashboard's id for the token's user, from `/me`.
+async fn user_id(ctx: &Ctx, token: &str) -> anyhow::Result<String> {
+    let me = ctx.get("/me", Some(token), &[]).await?;
+    expect_status(&me, 200)?;
+    Ok(str_field(&me.json()?, "user_id")?.to_owned())
+}
+
+async fn add_org_member_response(
+    ctx: &Ctx,
+    token: &str,
+    org_id: &str,
+    user_id: &str,
+    role: &str,
+) -> anyhow::Result<Response> {
+    ctx.post(
+        "/organization/members",
+        Some(token),
+        &[("X-Organization-Id", org_id)],
+        json!({ "user_id": user_id, "role": role }),
+    )
+    .await
+}
+
+async fn add_org_member(
+    ctx: &Ctx,
+    token: &str,
+    org_id: &str,
+    user_id: &str,
+    role: &str,
+) -> anyhow::Result<()> {
+    let response = add_org_member_response(ctx, token, org_id, user_id, role).await?;
+    expect_status(&response, 201).with_context(|| format!("adding {user_id} as {role}"))
 }
 
 /// GETs `path` for the workspace in `headers`, expecting 200 and JSON.
