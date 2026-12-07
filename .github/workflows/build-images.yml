@@ -21,28 +21,28 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/image-event-collector.yml
+    uses: $/.github/workflows/image-event-collector.yml
 
   kafka-to-s3:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/image-kafka-to-s3.yml
+    uses: $/.github/workflows/image-kafka-to-s3.yml
 
   dashboard-server:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/image-dashboard-server.yml
+    uses: $/.github/workflows/image-dashboard-server.yml
 
   sink-opensearch:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/image-sink-opensearch.yml
+    uses: $/.github/workflows/image-sink-opensearch.yml
 
   web-dashboard:
     permissions:
       contents: read
       packages: write
-    uses: ./.github/workflows/image-web-dashboard.yml
+    uses: $/.github/workflows/image-web-dashboard.yml
