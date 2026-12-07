@@ -11,8 +11,8 @@ use super::{RequestError, Scope};
 /// percolators name an index, and `wrapper` hides a whole query in base64.
 const FORBIDDEN_KEYS: [&str; 3] = ["index", "_index", "wrapper"];
 
-/// `@timestamp` is an alias of `occured_at` in the index template.
-const TIME_FIELDS: [&str; 2] = ["occured_at", "@timestamp"];
+/// `@timestamp` is an alias of `occurred_at` in the index template.
+const TIME_FIELDS: [&str; 2] = ["occurred_at", "@timestamp"];
 
 /// Fields a `terms` aggregation may run on: the keyword and boolean fields of
 /// the index template, without the ones that name the org or are unique
@@ -191,7 +191,7 @@ pub fn ids_filter(id: &str) -> Value {
 
 /// Events that occurred in `[from, to)`.
 pub fn time_filter(from: DateTime<Utc>, to: DateTime<Utc>) -> Value {
-    json!({ "range": { "occured_at": { "gte": timestamp(from), "lt": timestamp(to) } } })
+    json!({ "range": { "occurred_at": { "gte": timestamp(from), "lt": timestamp(to) } } })
 }
 
 /// Values of `field` that start with `prefix`.
@@ -218,7 +218,7 @@ pub fn events_body(
     body.insert(
         "sort".into(),
         json!([
-            { "occured_at": { "order": order.as_str() } },
+            { "occurred_at": { "order": order.as_str() } },
             { "id": { "order": "asc" } },
         ]),
     );
@@ -246,8 +246,8 @@ pub fn sessions_body(query: Value, page_size: usize, after: Option<&str>) -> Val
             "sessions": {
                 "composite": composite,
                 "aggs": {
-                    "first_event_at": { "min": { "field": "occured_at" } },
-                    "last_event_at": { "max": { "field": "occured_at" } },
+                    "first_event_at": { "min": { "field": "occurred_at" } },
+                    "last_event_at": { "max": { "field": "occurred_at" } },
                 },
             },
         },
@@ -287,7 +287,7 @@ pub fn histogram_body(
         "aggs": {
             "events": {
                 "date_histogram": {
-                    "field": "occured_at",
+                    "field": "occurred_at",
                     "fixed_interval": interval,
                     "min_doc_count": 0,
                     "extended_bounds": {
@@ -358,7 +358,7 @@ mod tests {
     }
 
     fn full_range() -> Value {
-        range("occured_at", json!({ "gte": "now-1d", "lt": "now" }))
+        range("occurred_at", json!({ "gte": "now-1d", "lt": "now" }))
     }
 
     #[test]
@@ -467,7 +467,7 @@ mod tests {
     fn a_two_sided_range_bounds_the_query() {
         assert!(bounded(full_range()));
         assert!(bounded(range(
-            "occured_at",
+            "occurred_at",
             json!({ "gt": "2026-09-01", "lte": "2026-09-02" })
         )));
         assert!(bounded(range(
@@ -494,9 +494,9 @@ mod tests {
             json!({ "match_all": {} }),
             json!({ "term": { "name": "checkout_viewed" } }),
             // One-sided, or an explicit null bound.
-            range("occured_at", json!({ "gte": "now-1d" })),
-            range("occured_at", json!({ "lte": "now" })),
-            range("occured_at", json!({ "gte": "now-1d", "lte": null })),
+            range("occurred_at", json!({ "gte": "now-1d" })),
+            range("occurred_at", json!({ "lte": "now" })),
+            range("occurred_at", json!({ "gte": "now-1d", "lte": null })),
             // A range on some other field.
             range("arrived_at", json!({ "gte": "now-1d", "lte": "now" })),
             // Positions that do not restrict every match.
@@ -554,7 +554,7 @@ mod tests {
                 "track_total_hits": false,
                 "query": { "match_all": {} },
                 "sort": [
-                    { "occured_at": { "order": "desc" } },
+                    { "occurred_at": { "order": "desc" } },
                     { "id": { "order": "asc" } },
                 ],
             })
@@ -573,7 +573,7 @@ mod tests {
         );
 
         assert_eq!(body["search_after"], Value::Array(after));
-        assert_eq!(body["sort"][0]["occured_at"]["order"], "asc");
+        assert_eq!(body["sort"][0]["occurred_at"]["order"], "asc");
     }
 
     #[test]
@@ -591,11 +591,11 @@ mod tests {
         );
         assert_eq!(
             sessions["aggs"]["first_event_at"],
-            json!({ "min": { "field": "occured_at" } })
+            json!({ "min": { "field": "occurred_at" } })
         );
         assert_eq!(
             sessions["aggs"]["last_event_at"],
-            json!({ "max": { "field": "occured_at" } })
+            json!({ "max": { "field": "occurred_at" } })
         );
     }
 
@@ -617,7 +617,7 @@ mod tests {
     fn the_time_filter_is_half_open() {
         assert_eq!(
             time_filter(at("2026-09-01T10:00:00Z"), at("2026-09-01T11:00:00Z")),
-            json!({ "range": { "occured_at": {
+            json!({ "range": { "occurred_at": {
                 "gte": "2026-09-01T10:00:00.000Z",
                 "lt": "2026-09-01T11:00:00.000Z",
             }}})
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(
             body["aggs"]["events"]["date_histogram"],
             json!({
-                "field": "occured_at",
+                "field": "occurred_at",
                 "fixed_interval": "1m",
                 "min_doc_count": 0,
                 "extended_bounds": {
@@ -703,7 +703,7 @@ mod tests {
             "workspace_id",
             "id",
             "properties.plan",
-            "occured_at",
+            "occurred_at",
             "",
         ] {
             assert_eq!(

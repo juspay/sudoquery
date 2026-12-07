@@ -53,7 +53,7 @@ pub async fn histogram(
 
 // ============ Field Facets ============
 
-/// The query must hold a bounded `range` on `occured_at`, as for the session
+/// The query must hold a bounded `range` on `occurred_at`, as for the session
 /// list: the aggregation reads every event it matches.
 pub async fn facets(
     State(state): State<AppState>,

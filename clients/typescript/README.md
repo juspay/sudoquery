@@ -205,7 +205,7 @@ type Event = {
   anon_id: string;
   actor_id: string | null;
   source: string | null;
-  occured_at: string;
+  occurred_at: string;
   properties: JSONSerializable | null;
   correlation_id: string | null;
   trace_id: string | null;

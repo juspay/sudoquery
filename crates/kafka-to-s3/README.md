@@ -35,7 +35,7 @@ log verbosity (defaults to `info`).
 ```
 
 - `dt`/`hour` come from the event's `arrived_at` (UTC); if `arrived_at` is
-  absent or unparseable the service falls back to `occured_at` and logs a
+  absent or unparseable the service falls back to `occurred_at` and logs a
   warning. The hour is zero-padded (`hour=03`).
 - `workspace_id` absent routes the event to the literal `default` directory
   (with a warning).
@@ -58,7 +58,7 @@ log verbosity (defaults to `info`).
 ### Quarantine
 
 Events whose payload is not valid JSON, is missing `org_id`, or has no
-parseable `arrived_at`/`occured_at` are written (raw bytes verbatim, one object
+parseable `arrived_at`/`occurred_at` are written (raw bytes verbatim, one object
 per event) to `_quarantine/`, logged as errors, and otherwise treated like any
 other event: they count toward the batch size and their offsets are committed
 past. A poison pill never blocks the pipeline.

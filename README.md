@@ -177,7 +177,7 @@ curl -X POST http://localhost:3001/v1/events/batch \
       "org_id": "<org_id>",
       "workspace_id": "<workspace_id>",
       "anon_id": "anon-123",
-      "occured_at": "2026-10-27T10:00:00Z",
+      "occurred_at": "2026-10-27T10:00:00Z",
       "properties": { "path": "/checkout" }
     }]
   }'

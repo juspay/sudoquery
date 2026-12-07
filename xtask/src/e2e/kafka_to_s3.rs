@@ -84,7 +84,7 @@ impl Group {
                     .org_id(self.org_id.clone())
                     .workspace_id(self.workspace_id.clone())
                     .anon_id(format!("anon-{}", short_id()))
-                    .occured_at(at)
+                    .occurred_at(at)
                     .arrived_at(Some(at))
                     .properties(Some(json!({ "source": "xtask-e2e" })))
                     .build()

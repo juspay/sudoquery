@@ -48,15 +48,15 @@ describe('standalone kuery', () => {
   });
 
   test('turns an exact value on a date field into a range in the given time zone', () => {
-    const indexPattern: IIndexPattern = { fields: [{ name: 'occured_at', type: 'date' }] };
-    const node = fromKueryExpression('occured_at:"2026-09-01"');
+    const indexPattern: IIndexPattern = { fields: [{ name: 'occurred_at', type: 'date' }] };
+    const node = fromKueryExpression('occurred_at:"2026-09-01"');
 
     expect(toOpenSearchQuery(node, indexPattern, { dateFormatTZ: 'Asia/Kolkata' })).toEqual({
       bool: {
         should: [
           {
             range: {
-              occured_at: { gte: '2026-09-01', lte: '2026-09-01', time_zone: 'Asia/Kolkata' },
+              occurred_at: { gte: '2026-09-01', lte: '2026-09-01', time_zone: 'Asia/Kolkata' },
             },
           },
         ],
@@ -66,15 +66,15 @@ describe('standalone kuery', () => {
   });
 
   test("resolves the 'Browser' time zone without moment-timezone", () => {
-    const indexPattern: IIndexPattern = { fields: [{ name: 'occured_at', type: 'date' }] };
-    const node = fromKueryExpression('occured_at > "2026-09-01"');
+    const indexPattern: IIndexPattern = { fields: [{ name: 'occurred_at', type: 'date' }] };
+    const node = fromKueryExpression('occurred_at > "2026-09-01"');
 
     expect(toOpenSearchQuery(node, indexPattern, { dateFormatTZ: 'Browser' })).toEqual({
       bool: {
         should: [
           {
             range: {
-              occured_at: {
+              occurred_at: {
                 gt: '2026-09-01',
                 time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
               },

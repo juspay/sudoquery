@@ -47,7 +47,7 @@ describe('Type Tests', () => {
         anon_id: 'anon-1',
         actor_id: 'user-1',
         source: 'typescript',
-        occured_at: '2026-08-25T12:00:00.000Z',
+        occurred_at: '2026-08-25T12:00:00.000Z',
         properties: {
           page: '/home',
           metadata: {
@@ -80,7 +80,7 @@ describe('Type Tests', () => {
         anon_id: 'anon-1',
         actor_id: null,
         source: null,
-        occured_at: '2026-08-25T12:00:00.000Z',
+        occurred_at: '2026-08-25T12:00:00.000Z',
         properties: null,
         correlation_id: null,
         trace_id: null,
@@ -104,7 +104,7 @@ describe('Type Tests', () => {
         anon_id: 'anon-1',
         actor_id: 'user-1',
         source: 'typescript',
-        occured_at: '2026-08-25T12:00:00.000Z',
+        occurred_at: '2026-08-25T12:00:00.000Z',
         properties: {
           amount: 99.99,
           currency: 'USD',

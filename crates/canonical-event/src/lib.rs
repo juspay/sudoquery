@@ -24,7 +24,7 @@ pub struct CanonicalEvent {
     envelop_version: EnvelopVersion,
     id: uuid::Uuid,
     name: String,
-    occured_at: chrono::DateTime<chrono::Utc>,
+    occurred_at: chrono::DateTime<chrono::Utc>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_optional_utc_datetime_nanos"
@@ -117,7 +117,7 @@ pub struct CanonicalEventBuilder {
     envelop_version: EnvelopVersion,
     id: Option<uuid::Uuid>,
     name: String,
-    occured_at: Option<chrono::DateTime<chrono::Utc>>,
+    occurred_at: Option<chrono::DateTime<chrono::Utc>>,
     arrived_at: Option<chrono::DateTime<chrono::Utc>>,
     org_id: String,
     workspace_id: String,
@@ -148,8 +148,8 @@ impl CanonicalEventBuilder {
         self
     }
 
-    pub fn occured_at(mut self, occured_at: chrono::DateTime<chrono::Utc>) -> Self {
-        self.occured_at = Some(occured_at);
+    pub fn occurred_at(mut self, occurred_at: chrono::DateTime<chrono::Utc>) -> Self {
+        self.occurred_at = Some(occurred_at);
         self
     }
 
@@ -218,7 +218,7 @@ impl CanonicalEventBuilder {
             envelop_version: self.envelop_version,
             id: self.id.unwrap_or_else(uuid::Uuid::new_v4),
             name: self.name,
-            occured_at: self.occured_at.unwrap_or_else(chrono::Utc::now),
+            occurred_at: self.occurred_at.unwrap_or_else(chrono::Utc::now),
             arrived_at: self.arrived_at,
             org_id: self.org_id,
             workspace_id: self.workspace_id,
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn deserializes_without_optional_fields() {
         let decoded: CanonicalEvent = serde_json::from_str(
-            r#"{"envelop_version":"1.0","id":"0b6bd7e7-1a4b-4d12-8fd3-9f8f0f2a1b2c","name":"checkout_viewed","org_id":"merchant-1","workspace_id":"acme-shop-42","anon_id":"anon-42","occured_at":"2026-09-02T10:29:00Z"}"#,
+            r#"{"envelop_version":"1.0","id":"0b6bd7e7-1a4b-4d12-8fd3-9f8f0f2a1b2c","name":"checkout_viewed","org_id":"merchant-1","workspace_id":"acme-shop-42","anon_id":"anon-42","occurred_at":"2026-09-02T10:29:00Z"}"#,
         )
         .unwrap();
 
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn rejects_events_without_workspace_id() {
         let result = serde_json::from_str::<CanonicalEvent>(
-            r#"{"envelop_version":"1.0","id":"0b6bd7e7-1a4b-4d12-8fd3-9f8f0f2a1b2c","name":"checkout_viewed","org_id":"merchant-1","anon_id":"anon-42","occured_at":"2026-09-02T10:29:00Z"}"#,
+            r#"{"envelop_version":"1.0","id":"0b6bd7e7-1a4b-4d12-8fd3-9f8f0f2a1b2c","name":"checkout_viewed","org_id":"merchant-1","anon_id":"anon-42","occurred_at":"2026-09-02T10:29:00Z"}"#,
         );
 
         assert!(result.is_err());

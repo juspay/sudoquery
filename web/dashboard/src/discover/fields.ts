@@ -1,7 +1,7 @@
 import type { IIndexPattern } from '../vendor/kuery';
 import type { EventDoc, FieldDef, FieldType } from './types';
 
-export const TIME_FIELD = 'occured_at';
+export const TIME_FIELD = 'occurred_at';
 
 /**
  * Fields the server can aggregate (`POST /facets`). Must match `FACET_FIELDS`

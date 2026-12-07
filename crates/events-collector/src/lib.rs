@@ -137,7 +137,7 @@ mod tests {
 
     fn event_json(org_id: &str, workspace_id: &str) -> String {
         format!(
-            r#"{{"envelop_version":"1.0","id":"{}","name":"page_view","org_id":"{org_id}","workspace_id":"{workspace_id}","anon_id":"anon-1","occured_at":"2026-10-09T10:00:00Z"}}"#,
+            r#"{{"envelop_version":"1.0","id":"{}","name":"page_view","org_id":"{org_id}","workspace_id":"{workspace_id}","anon_id":"anon-1","occurred_at":"2026-10-09T10:00:00Z"}}"#,
             uuid::Uuid::new_v4()
         )
     }

@@ -37,7 +37,7 @@ function exportRows(docs: EventDoc[], columns: string[]): Record<string, unknown
   const flat = docs.map(flattenEvent);
   const headers =
     columns.length > 0
-      ? ['occured_at', ...columns.filter((column) => column !== 'occured_at')]
+      ? ['occurred_at', ...columns.filter((column) => column !== 'occurred_at')]
       : [...new Set(flat.flatMap((row) => Object.keys(row)))];
   return flat.map((row) =>
     Object.fromEntries(

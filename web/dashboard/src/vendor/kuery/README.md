@@ -17,8 +17,8 @@ Upstream file names, layout and licence headers are kept. Every file that differ
 import { fromKueryExpression, toOpenSearchQuery, DQLSyntaxError } from '../vendor/kuery';
 
 const dsl = toOpenSearchQuery(
-  fromKueryExpression('name:checkout and occured_at > "2026-09-01"'),
-  { fields: [{ name: 'occured_at', type: 'date' }] }, // optional index pattern
+  fromKueryExpression('name:checkout and occurred_at > "2026-09-01"'),
+  { fields: [{ name: 'occurred_at', type: 'date' }] }, // optional index pattern
   { dateFormatTZ: 'Browser' } // optional; adds `time_zone` to date fields
 );
 ```

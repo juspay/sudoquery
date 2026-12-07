@@ -220,7 +220,7 @@ services:
       timeout: 5s
       retries: 60
 
-  # Creates the `events-*` index pattern, timed by @timestamp (occured_at),
+  # Creates the `events-*` index pattern, timed by @timestamp (occurred_at),
   # makes it the default, and opens Discover on the last 7 days.
   opensearch-dashboards-init:
     image: curlimages/curl:8.10.1

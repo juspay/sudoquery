@@ -1189,7 +1189,7 @@ async fn produce_event(
         "org_id": org_id,
         "workspace_id": workspace_id,
         "anon_id": "anon-e2e",
-        "occured_at": now,
+        "occurred_at": now,
         "arrived_at": now,
         "properties": properties,
     });

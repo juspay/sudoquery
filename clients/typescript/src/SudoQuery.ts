@@ -186,7 +186,7 @@ class SudoQuery {
       anon_id: AnonymousId.getOrCreate(),
       actor_id: this.currentUser,
       source: Configuration.source,
-      occured_at: new Date().toISOString(),
+      occurred_at: new Date().toISOString(),
       properties: mergedProperties,
       correlation_id: null,
       trace_id: null,

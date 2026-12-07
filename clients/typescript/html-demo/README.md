@@ -50,7 +50,7 @@ Tracked events are queued using the collector envelope:
   anon_id: 'anonymous-id',
   actor_id: 'user_id',
   source: 'typescript',
-  occured_at: '2026-08-25T12:00:00.000Z',
+  occurred_at: '2026-08-25T12:00:00.000Z',
   properties: {},
   correlation_id: null,
   trace_id: null,

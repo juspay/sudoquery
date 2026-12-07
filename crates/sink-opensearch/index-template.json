@@ -1,7 +1,7 @@
 {
   "index_patterns": ["events-*"],
   "data_stream": {
-    "timestamp_field": { "name": "occured_at" }
+    "timestamp_field": { "name": "occurred_at" }
   },
   "priority": 100,
   "template": {
@@ -10,11 +10,11 @@
     },
     "mappings": {
       "properties": {
-        "@timestamp": { "type": "alias", "path": "occured_at" },
+        "@timestamp": { "type": "alias", "path": "occurred_at" },
         "envelop_version": { "type": "keyword" },
         "id": { "type": "keyword" },
         "name": { "type": "keyword" },
-        "occured_at": { "type": "date" },
+        "occurred_at": { "type": "date" },
         "arrived_at": { "type": "date" },
         "org_id": { "type": "keyword" },
         "workspace_id": { "type": "keyword" },
