@@ -90,7 +90,7 @@ async fn get_events_today_count(
 ) -> impl IntoResponse {
     let timezone = workspace.timezone.as_deref().unwrap_or("Asia/Kolkata");
     let query = format!(
-        "SELECT count() as count FROM events WHERE toDate(occured_at, '{}') = toDate(now('{}'))",
+        "SELECT count() as count FROM events WHERE toDate(occurred_at, '{}') = toDate(now('{}'))",
         timezone, timezone
     );
     match clickhouse::execute_workspace_query(

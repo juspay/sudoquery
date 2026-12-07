@@ -10,10 +10,11 @@
 -- natural default ('' for String, NULL for Nullable, zero UUID for UUID).
 --
 -- The fact tables hold every field of the wire format under its wire name
--- (id, name, occured_at, ...), so their views are SELECT *. A column of
--- kafka_events must exist in both fact tables, or creating the views fails.
--- inserted_at, updated_at and is_deleted are not on the wire and come from
--- their DEFAULTs. properties and system_properties are open JSON columns,
+-- (id, name, ...), except occured_at, misspelled on the wire, which they
+-- store as occurred_at. Their views are SELECT * with that one rename, so a
+-- new column of kafka_events must also be added to both fact tables, or
+-- creating the views fails. inserted_at, updated_at and is_deleted are not
+-- on the wire and come from their DEFAULTs. properties and system_properties are open JSON columns,
 -- e.g. properties.plan.:String or system_properties.geo.country.:String.
 --
 -- Placeholders, filled in by dashboard-server:
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS `{database}`.events
     `envelop_version`   LowCardinality(String),
     `id`                UUID,
     `name`              LowCardinality(String),
-    `occured_at`        DateTime64(3),
+    `occurred_at`       DateTime64(3),
     `arrived_at`        Nullable(DateTime64(3))    DEFAULT NULL,
     `org_id`            LowCardinality(String)     DEFAULT '',
     `workspace_id`      LowCardinality(String),
@@ -56,8 +57,8 @@ CREATE TABLE IF NOT EXISTS `{database}`.events
     `is_deleted`        UInt8                      DEFAULT 0
 )
 ENGINE = ReplacingMergeTree(updated_at, is_deleted)
-PARTITION BY toYYYYMM(occured_at)
-ORDER BY (workspace_id, name, occured_at, id)
+PARTITION BY toYYYYMM(occurred_at)
+ORDER BY (workspace_id, name, occurred_at, id)
 SETTINGS index_granularity = 8192;
 
 -- Fact table, actor-centric sort (same columns, differs only in ORDER BY).
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS `{database}`.user_events
     `envelop_version`   LowCardinality(String),
     `id`                UUID,
     `name`              LowCardinality(String),
-    `occured_at`        DateTime64(3),
+    `occurred_at`       DateTime64(3),
     `arrived_at`        Nullable(DateTime64(3))    DEFAULT NULL,
     `org_id`            LowCardinality(String)     DEFAULT '',
     `workspace_id`      LowCardinality(String),
@@ -84,8 +85,8 @@ CREATE TABLE IF NOT EXISTS `{database}`.user_events
     `is_deleted`        UInt8                      DEFAULT 0
 )
 ENGINE = ReplacingMergeTree(updated_at, is_deleted)
-PARTITION BY toYYYYMM(occured_at)
-ORDER BY (workspace_id, actor_id, occured_at, id)
+PARTITION BY toYYYYMM(occurred_at)
+ORDER BY (workspace_id, actor_id, occurred_at, id)
 SETTINGS index_granularity = 8192;
 
 -- Property catalog: every (event, property, type) the workspace has sent,
@@ -105,7 +106,8 @@ ORDER BY (workspace_id, event_name, property, type);
 
 -- Kafka engine table for the workspace topic (no DEFAULT expressions allowed).
 -- Column names mirror the serialized CanonicalEvent JSON keys exactly
--- (JSONEachRow maps by name), and the fact tables use the same names.
+-- (JSONEachRow maps by name), occured_at included: messages already in the
+-- topic carry it, and a replay must read their timestamp.
 -- chrono serializes DateTime<Utc> as RFC3339, which best_effort parses, and
 -- unknown fields are skipped so new CanonicalEvent fields never break ingestion.
 -- Kafka tables cannot be ALTERed: a new field means dropping and recreating
@@ -145,14 +147,14 @@ SETTINGS
 CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.events_mv
 TO `{database}`.events
 AS
-SELECT *
+SELECT * EXCEPT (occured_at), occured_at AS occurred_at
 FROM `{database}`.kafka_events
 WHERE workspace_id = '{workspace_id}';
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.user_events_mv
 TO `{database}`.user_events
 AS
-SELECT *
+SELECT * EXCEPT (occured_at), occured_at AS occurred_at
 FROM `{database}`.kafka_events
 WHERE workspace_id = '{workspace_id}';
 

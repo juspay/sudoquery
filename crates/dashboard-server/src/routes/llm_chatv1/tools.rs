@@ -368,7 +368,7 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "envelop_version", "type": "LowCardinality(String)" },
                     { "name": "id", "type": "UUID" },
                     { "name": "name", "type": "LowCardinality(String)" },
-                    { "name": "occured_at", "type": "DateTime64(3)" },
+                    { "name": "occurred_at", "type": "DateTime64(3)" },
                     { "name": "arrived_at", "type": "Nullable(DateTime64(3))" },
                     { "name": "org_id", "type": "LowCardinality(String)" },
                     { "name": "workspace_id", "type": "LowCardinality(String)" },
@@ -385,9 +385,9 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "updated_at", "type": "DateTime" },
                     { "name": "is_deleted", "type": "UInt8" }
                 ],
-                "orderBy": ["workspace_id", "actor_id", "occured_at", "id"],
-                "partitionBy": "toYYYYMM(occured_at)",
-                "notes": "The acting user is actor_id. Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. The event is id, its name is name and its time (UTC) is occured_at (spelled with one r). event_schema_catalog.event_name matches name. Legacy columns (event_id, event_name, event_timestamp, country, timezone, ip_address, user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
+                "orderBy": ["workspace_id", "actor_id", "occurred_at", "id"],
+                "partitionBy": "toYYYYMM(occurred_at)",
+                "notes": "The acting user is actor_id. Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. The event is id, its name is name and its time (UTC) is occurred_at. event_schema_catalog.event_name matches name. Legacy columns (event_id, event_name, event_timestamp, occured_at, country, timezone, ip_address, user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
             },
             {
                 "name": "events",
@@ -396,7 +396,7 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "envelop_version", "type": "LowCardinality(String)" },
                     { "name": "id", "type": "UUID" },
                     { "name": "name", "type": "LowCardinality(String)" },
-                    { "name": "occured_at", "type": "DateTime64(3)" },
+                    { "name": "occurred_at", "type": "DateTime64(3)" },
                     { "name": "arrived_at", "type": "Nullable(DateTime64(3))" },
                     { "name": "org_id", "type": "LowCardinality(String)" },
                     { "name": "workspace_id", "type": "LowCardinality(String)" },
@@ -413,9 +413,9 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "updated_at", "type": "DateTime" },
                     { "name": "is_deleted", "type": "UInt8" }
                 ],
-                "orderBy": ["workspace_id", "name", "occured_at", "id"],
-                "partitionBy": "toYYYYMM(occured_at)",
-                "notes": "Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. The event is id, its name is name and its time (UTC) is occured_at (spelled with one r). event_schema_catalog.event_name matches name. Legacy columns (event_id, event_name, event_timestamp, country, timezone, ip_address, user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
+                "orderBy": ["workspace_id", "name", "occurred_at", "id"],
+                "partitionBy": "toYYYYMM(occurred_at)",
+                "notes": "Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. The event is id, its name is name and its time (UTC) is occurred_at. event_schema_catalog.event_name matches name. Legacy columns (event_id, event_name, event_timestamp, occured_at, country, timezone, ip_address, user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
             },
             {
                 "name": "event_schema_catalog",

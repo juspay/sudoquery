@@ -79,11 +79,11 @@ const GOLDEN_QUERIES: &[GoldenQuery] = &[
         description: "Count of events aggregated by day within a date range",
         use_case: "When user asks for daily event trends, event volume over time, or time-series event counts",
         query: r#"SELECT
-    toDate(occured_at) AS date,
+    toDate(occurred_at) AS date,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY date
 ORDER BY date"#,
         tags: &["events", "daily", "volume", "time-series", "trend"],
@@ -114,8 +114,8 @@ ORDER BY date"#,
     name AS event_name,
     count() AS count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY event_name
 ORDER BY count DESC
 LIMIT 20"#,
@@ -147,8 +147,8 @@ LIMIT 20"#,
     toString(properties.platform) AS platform,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND platform != ''
 GROUP BY platform
 ORDER BY event_count DESC"#,
@@ -180,8 +180,8 @@ ORDER BY event_count DESC"#,
     toString(properties.device_type) AS device_type,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND device_type != ''
 GROUP BY device_type
 ORDER BY event_count DESC"#,
@@ -213,8 +213,8 @@ ORDER BY event_count DESC"#,
     toString(properties.browser) AS browser,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND browser != ''
 GROUP BY browser
 ORDER BY event_count DESC
@@ -247,8 +247,8 @@ LIMIT 10"#,
     system_properties.geo.country.:String AS country,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND country IS NOT NULL
     AND country != ''
 GROUP BY country
@@ -274,11 +274,11 @@ LIMIT 20"#,
         description: "Event counts by hour of day",
         use_case: "When user asks about hourly patterns, time of day activity, or hourly distribution",
         query: r#"SELECT
-    toHour(occured_at) AS hour,
+    toHour(occurred_at) AS hour,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY hour
 ORDER BY hour"#,
         tags: &["hourly", "time", "pattern", "distribution"],
@@ -306,11 +306,11 @@ ORDER BY hour"#,
         description: "Event counts by week",
         use_case: "When user asks for weekly trends, weekly overview, or week-over-week comparison",
         query: r#"SELECT
-    toStartOfWeek(occured_at) AS week,
+    toStartOfWeek(occurred_at) AS week,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY week
 ORDER BY week"#,
         tags: &["weekly", "trend", "time-series"],
@@ -338,11 +338,11 @@ ORDER BY week"#,
         description: "Event counts by month",
         use_case: "When user asks for monthly trends, monthly overview, or month-over-month comparison",
         query: r#"SELECT
-    formatDateTime(occured_at, '%Y-%m') AS month,
+    formatDateTime(occurred_at, '%Y-%m') AS month,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY month
 ORDER BY month"#,
         tags: &["monthly", "trend", "time-series"],
@@ -373,8 +373,8 @@ ORDER BY month"#,
     count() AS event_count
 FROM events
 WHERE name = '{event_name}'
-    AND occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'"#,
+    AND occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'"#,
         tags: &["specific-event", "count", "event-name"],
         chart_config: None,
     },
@@ -386,8 +386,8 @@ WHERE name = '{event_name}'
         query: r#"SELECT
     uniqExact(actor_id) AS unique_users
 FROM user_events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND actor_id != ''"#,
         tags: &["users", "unique", "distinct", "count"],
         chart_config: None,
@@ -398,11 +398,11 @@ WHERE occured_at >= '{start_date}'
         description: "Daily count of unique active users",
         use_case: "When user asks for DAU, daily active users, or users per day",
         query: r#"SELECT
-    toDate(occured_at) AS date,
+    toDate(occurred_at) AS date,
     uniqExact(actor_id) AS unique_users
 FROM user_events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND actor_id != ''
 GROUP BY date
 ORDER BY date"#,
@@ -444,7 +444,7 @@ WITH
         FROM (
             SELECT
                 windowFunnel(1800)(
-                    toDateTime(occured_at),
+                    toDateTime(occurred_at),
                     name = 'product_view',
                     name = 'add_to_cart',
                     name = 'purchase'
@@ -484,8 +484,8 @@ ORDER BY level ASC;
     toString(properties.city) AS city,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND city != ''
 GROUP BY city
 ORDER BY event_count DESC
@@ -526,8 +526,8 @@ LIMIT 100"#,
     count() AS count
 FROM events
 WHERE name = '{event_name}'
-    AND occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+    AND occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND properties.{property_name} IS NOT NULL
 GROUP BY property_value
 ORDER BY count DESC
@@ -562,7 +562,7 @@ LIMIT 30"#,
         name: "Mean Reciprocal Rank",
         description: "Calculate reciprocal rank for a specific event",
         use_case: "When user asks about ranking, reciprocal rank, or position of an event in a ranking",
-        query: r#"SELECT avg(1.0 / properties.{property_name}::Float64) AS mrr FROM events WHERE name = '{event_name}' AND properties.{property_name} IS NOT NULL AND occured_at >= '{start_date}' AND occured_at <= '{end_date}'"#,
+        query: r#"SELECT avg(1.0 / properties.{property_name}::Float64) AS mrr FROM events WHERE name = '{event_name}' AND properties.{property_name} IS NOT NULL AND occurred_at >= '{start_date}' AND occurred_at <= '{end_date}'"#,
         tags: &["ranking", "reciprocal-rank"],
         chart_config: None,
     },
@@ -582,10 +582,10 @@ LIMIT 30"#,
     count() AS pair_count
 FROM (
     SELECT
-        (lead(occured_at) OVER w) - occured_at AS time_gap
+        (lead(occurred_at) OVER w) - occurred_at AS time_gap
     FROM user_events
     WHERE name = '{event_name}' AND workspace_id = '{workspace_id}'
-    WINDOW w AS (PARTITION BY actor_id ORDER BY occured_at)
+    WINDOW w AS (PARTITION BY actor_id ORDER BY occurred_at)
 )
 WHERE time_gap IS NOT NULL
 GROUP BY gap_bucket
@@ -635,7 +635,7 @@ FROM (
         editDistance(properties.{property_name}, lead(properties.{property_name}) OVER w) AS edit_dist
     FROM user_events
     WHERE name = '{event_name}' AND workspace_id = '{workspace_id}'
-    WINDOW w AS (PARTITION BY actor_id ORDER BY occured_at)
+    WINDOW w AS (PARTITION BY actor_id ORDER BY occurred_at)
 )
 WHERE edit_dist IS NOT NULL
 GROUP BY similarity_bucket

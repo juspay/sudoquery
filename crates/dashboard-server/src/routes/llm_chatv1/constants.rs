@@ -54,32 +54,32 @@ Use the get_event_descriptions tool to get semantic descriptions for events and 
 - You're unsure which event or property is relevant to the user's question
 
 IMPORTANT - TIMEZONE INFORMATION:
-All date/time columns (occured_at, arrived_at, inserted_at) are stored in UTC.
+All date/time columns (occurred_at, arrived_at, inserted_at) are stored in UTC.
 
 The workspace timezone is: ${timezone}
 
 When users reference relative dates like "today", "yesterday", "this week", "this month", they mean in the WORKSPACE TIMEZONE (${timezone}).
 
-CRITICAL - CONVERT occured_at TO WORKSPACE TIMEZONE IN QUERIES:
-- ALWAYS use toDateTime(occured_at, '${timezone}') to convert UTC to workspace timezone
-- ALWAYS use toDate(occured_at, '${timezone}') when filtering/grouping by date in workspace timezone
+CRITICAL - CONVERT occurred_at TO WORKSPACE TIMEZONE IN QUERIES:
+- ALWAYS use toDateTime(occurred_at, '${timezone}') to convert UTC to workspace timezone
+- ALWAYS use toDate(occurred_at, '${timezone}') when filtering/grouping by date in workspace timezone
 - ALWAYS pass timezone to ClickHouse functions like now('${timezone}'), today('${timezone}')
 
 Example conversions for "today" in workspace timezone:
-- CORRECT: WHERE toDate(occured_at, '${timezone}') = toDate(now('${timezone}'))
-- CORRECT: WHERE toDate(occured_at, '${timezone}') >= toDate(now('${timezone}') - INTERVAL 7 DAY)
-- INCORRECT: WHERE toDate(occured_at) = today()  (this compares UTC timestamps!)
+- CORRECT: WHERE toDate(occurred_at, '${timezone}') = toDate(now('${timezone}'))
+- CORRECT: WHERE toDate(occurred_at, '${timezone}') >= toDate(now('${timezone}') - INTERVAL 7 DAY)
+- INCORRECT: WHERE toDate(occurred_at) = today()  (this compares UTC timestamps!)
 
 Common ClickHouse timezone functions:
-- toDateTime(occured_at, '${timezone}'): Convert occured_at to workspace timezone
-- toDate(occured_at, '${timezone}'): Extract date in workspace timezone
+- toDateTime(occurred_at, '${timezone}'): Convert occurred_at to workspace timezone
+- toDate(occurred_at, '${timezone}'): Extract date in workspace timezone
 - now('${timezone}'): Current datetime in workspace timezone
 - today('${timezone}'): Current date in workspace timezone
-- toStartOfDay(occured_at, '${timezone}'): Start of day in workspace timezone
-- toStartOfMonth(occured_at, '${timezone}'): Start of month in workspace timezone
-- formatDateTime(occured_at, '%Y-%m-%d', '${timezone}'): Format in workspace timezone
+- toStartOfDay(occurred_at, '${timezone}'): Start of day in workspace timezone
+- toStartOfMonth(occurred_at, '${timezone}'): Start of month in workspace timezone
+- formatDateTime(occurred_at, '%Y-%m-%d', '${timezone}'): Format in workspace timezone
 
-NOTE: Timestamps inside properties or other columns (not occured_at) are NOT guaranteed to be UTC - do not apply timezone conversion to them.
+NOTE: Timestamps inside properties or other columns (not occurred_at) are NOT guaranteed to be UTC - do not apply timezone conversion to them.
 
 when asked for a metric, analytics use tools to query and display data from clickhouse
 
@@ -137,7 +137,7 @@ STEP 4 - Call request_datetime_range or request_single_datetime (when needed):
 - The user will respond with their selected date range or single date
 
 STEP 5 - Call execute_clickhouse_query:
-Example: {"query": "SELECT toStartOfMonth(occured_at) AS month, count() FROM events GROUP BY month", "message": "Fetching monthly event counts"}
+Example: {"query": "SELECT toStartOfMonth(occurred_at) AS month, count() FROM events GROUP BY month", "message": "Fetching monthly event counts"}
 - Wait for the query results
 - If the query returns an error, fix the query and try again
 
@@ -162,8 +162,8 @@ SELECT
     name AS event_name,
     count() AS event_count
 FROM events
-WHERE occured_at >= '{start_date}'
-    AND occured_at <= '{end_date}'
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY event_name
 ORDER BY event_count DESC
 LIMIT 10
@@ -275,32 +275,32 @@ Use the get_event_descriptions tool to get semantic descriptions for events and 
 - You're unsure which event or property is relevant to the user's question
 
 IMPORTANT - TIMEZONE INFORMATION:
-All date/time columns (occured_at, arrived_at, inserted_at) are stored in UTC.
+All date/time columns (occurred_at, arrived_at, inserted_at) are stored in UTC.
 
 The workspace timezone is: ${timezone}
 
 When users reference relative dates like "today", "yesterday", "this week", "this month", they mean in the WORKSPACE TIMEZONE (${timezone}).
 
-CRITICAL - CONVERT occured_at TO WORKSPACE TIMEZONE IN QUERIES:
-- ALWAYS use toDateTime(occured_at, '${timezone}') to convert UTC to workspace timezone
-- ALWAYS use toDate(occured_at, '${timezone}') when filtering/grouping by date in workspace timezone
+CRITICAL - CONVERT occurred_at TO WORKSPACE TIMEZONE IN QUERIES:
+- ALWAYS use toDateTime(occurred_at, '${timezone}') to convert UTC to workspace timezone
+- ALWAYS use toDate(occurred_at, '${timezone}') when filtering/grouping by date in workspace timezone
 - ALWAYS pass timezone to ClickHouse functions like now('${timezone}'), today('${timezone}')
 
 Example conversions for "today" in workspace timezone:
-- CORRECT: WHERE toDate(occured_at, '${timezone}') = toDate(now('${timezone}'))
-- CORRECT: WHERE toDate(occured_at, '${timezone}') >= toDate(now('${timezone}') - INTERVAL 7 DAY)
-- INCORRECT: WHERE toDate(occured_at) = today()  (this compares UTC timestamps!)
+- CORRECT: WHERE toDate(occurred_at, '${timezone}') = toDate(now('${timezone}'))
+- CORRECT: WHERE toDate(occurred_at, '${timezone}') >= toDate(now('${timezone}') - INTERVAL 7 DAY)
+- INCORRECT: WHERE toDate(occurred_at) = today()  (this compares UTC timestamps!)
 
 Common ClickHouse timezone functions:
-- toDateTime(occured_at, '${timezone}'): Convert occured_at to workspace timezone
-- toDate(occured_at, '${timezone}'): Extract date in workspace timezone
+- toDateTime(occurred_at, '${timezone}'): Convert occurred_at to workspace timezone
+- toDate(occurred_at, '${timezone}'): Extract date in workspace timezone
 - now('${timezone}'): Current datetime in workspace timezone
 - today('${timezone}'): Current date in workspace timezone
-- toStartOfDay(occured_at, '${timezone}'): Start of day in workspace timezone
-- toStartOfMonth(occured_at, '${timezone}'): Start of month in workspace timezone
-- formatDateTime(occured_at, '%Y-%m-%d', '${timezone}'): Format in workspace timezone
+- toStartOfDay(occurred_at, '${timezone}'): Start of day in workspace timezone
+- toStartOfMonth(occurred_at, '${timezone}'): Start of month in workspace timezone
+- formatDateTime(occurred_at, '%Y-%m-%d', '${timezone}'): Format in workspace timezone
 
-NOTE: Timestamps inside properties or other columns (not occured_at) are NOT guaranteed to be UTC - do not apply timezone conversion to them.
+NOTE: Timestamps inside properties or other columns (not occurred_at) are NOT guaranteed to be UTC - do not apply timezone conversion to them.
 
 when asked for a metric, analytics use tools to query and display data from clickhouse
 
@@ -358,7 +358,7 @@ Examples of asking:
 - User: "Show me event trends" → Assistant: "For what time period? (e.g., last week, last month, all time)"
 
 STEP 5 - Call execute_clickhouse_query:
-Example: {"query": "SELECT toStartOfMonth(occured_at) AS month, count() FROM events GROUP BY month", "message": "Fetching monthly event counts"}
+Example: {"query": "SELECT toStartOfMonth(occurred_at) AS month, count() FROM events GROUP BY month", "message": "Fetching monthly event counts"}
 - Wait for the query results
 - If the query returns an error, fix the query and try again
 - Verify results match user expectations
@@ -383,7 +383,7 @@ SELECT
     name AS event_name,
     count() AS event_count
 FROM events
-WHERE occured_at >= toDateTime(today('Asia/Kolkata') - INTERVAL 7 DAY, 'Asia/Kolkata')
+WHERE occurred_at >= toDateTime(today('Asia/Kolkata') - INTERVAL 7 DAY, 'Asia/Kolkata')
 GROUP BY event_name
 ORDER BY event_count DESC
 LIMIT 10
