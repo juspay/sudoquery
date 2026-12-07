@@ -1208,7 +1208,7 @@ async fn wait_for_events(
     workspace_id: &str,
     ids: &[&str],
 ) -> anyhow::Result<()> {
-    let expected: Vec<Value> = ids.iter().map(|id| json!({ "id": id })).collect();
+    let expected: Vec<Value> = ids.iter().map(|id| json!({ "event_id": id })).collect();
     let deadline = tokio::time::Instant::now() + INGEST_TIMEOUT;
     loop {
         let rows = workspace_query(
@@ -1216,11 +1216,11 @@ async fn wait_for_events(
             token,
             org_id,
             workspace_id,
-            "SELECT toString(event_id) AS id FROM events ORDER BY id",
+            "SELECT toString(id) AS event_id FROM events ORDER BY event_id",
         )
         .await?;
         let mut sorted = expected.clone();
-        sorted.sort_by_key(|row| row["id"].to_string());
+        sorted.sort_by_key(|row| row["event_id"].to_string());
         if rows == Value::Array(sorted) {
             return Ok(());
         }
