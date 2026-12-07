@@ -5,10 +5,16 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    authz::{
+        AuthzError, CommitError, Resource, authorized, declare_resource,
+        organization::{self, Organization},
+    },
     db::{self, OrgRole},
     entities,
-    middleware::{AuthError, AuthUser, OrgAdmin, OrgContext},
+    middleware::{AuthError, AuthUser, CurrentOrg},
 };
+
+declare_resource!(Organization);
 
 // ============ Create Organization ============
 
@@ -30,14 +36,24 @@ pub async fn create_organization(
     AuthUser { user, .. }: AuthUser,
     Json(req): Json<CreateOrganizationRequest>,
 ) -> Result<(StatusCode, Json<OrganizationResponse>), OrganizationError> {
-    let org = db::create_organization(&state.db_pool, &req.name)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    let org = db::create_organization(&mut tx, &req.name)
+        .await
+        .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    db::add_user_to_organization(&mut *tx, user.id, &org.id, &OrgRole::OrgOwner)
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
 
-    // Add creator as org_admin
-    db::add_user_to_organization(&state.db_pool, user.id, &org.id, &OrgRole::OrgAdmin)
-        .await
-        .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    // A deleted organization's id may come back: start from no tuples.
+    state.authz.forget(&Organization::object(&org.id)).await?;
+    state
+        .authz
+        .commit_with(
+            tx,
+            vec![organization::member(user.id, &OrgRole::OrgOwner, &org.id)],
+            vec![],
+        )
+        .await?;
 
     Ok((
         StatusCode::CREATED,
@@ -51,10 +67,16 @@ pub async fn create_organization(
 
 // ============ Delete Organization ============
 
+#[authorized(CanDeleteOrg)]
 pub async fn delete_organization(
     State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
 ) -> Result<StatusCode, OrganizationError> {
+    state
+        .authz
+        .forget(&Organization::object(&organization.id))
+        .await?;
+
     db::soft_delete_organization(&state.db_pool, &organization.id)
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
@@ -93,15 +115,10 @@ pub async fn list_my_organizations(
 
 // ============ Get Organization by ID ============
 
+#[authorized(CanView)]
 pub async fn get_organization(
-    OrgContext {
-        organization, role, ..
-    }: OrgContext,
+    CurrentOrg(organization): CurrentOrg,
 ) -> Result<Json<OrganizationResponse>, OrganizationError> {
-    if role.is_none() {
-        return Err(AuthError::Forbidden.into());
-    }
-
     Ok(Json(OrganizationResponse {
         id: organization.id.to_string(),
         name: organization.name,
@@ -116,9 +133,10 @@ pub struct UpdateOrganizationRequest {
     pub name: String,
 }
 
+#[authorized(CanUpdate)]
 pub async fn update_organization(
     State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
     Json(req): Json<UpdateOrganizationRequest>,
 ) -> Result<Json<OrganizationResponse>, OrganizationError> {
     use sea_orm::EntityTrait;
@@ -161,22 +179,31 @@ pub struct OrgMemberResponse {
     pub role: String,
 }
 
+#[authorized(CanManageMembers)]
 pub async fn add_organization_member(
     State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     Json(req): Json<AddOrgMemberRequest>,
 ) -> Result<(StatusCode, Json<OrgMemberResponse>), OrganizationError> {
     let user_id = Uuid::parse_str(&req.user_id).map_err(|_| OrganizationError::InvalidUserId)?;
+    let role = OrgRole::parse(&req.role).ok_or(OrganizationError::InvalidRole)?;
+    if role == OrgRole::OrgOwner {
+        organization::require_owner(&state.authz, &auth_user, &organization.id).await?;
+    }
 
-    let role = match req.role.as_str() {
-        "org_admin" => OrgRole::OrgAdmin,
-        "org_user" => OrgRole::OrgUser,
-        _ => return Err(OrganizationError::InvalidRole),
-    };
-
-    let membership = db::add_user_to_organization(&state.db_pool, user_id, &organization.id, &role)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    let membership = db::add_user_to_organization(&mut *tx, user_id, &organization.id, &role)
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    state
+        .authz
+        .commit_with(
+            tx,
+            vec![organization::member(user_id, &role, &organization.id)],
+            vec![],
+        )
+        .await?;
 
     Ok((
         StatusCode::CREATED,
@@ -190,12 +217,11 @@ pub async fn add_organization_member(
 
 // ============ Remove User from Organization ============
 
+#[authorized(CanManageMembers)]
 pub async fn remove_organization_member(
     State(state): State<AppState>,
-    OrgAdmin {
-        auth_user,
-        organization,
-    }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     axum::extract::Path(user_id): axum::extract::Path<String>,
 ) -> Result<StatusCode, OrganizationError> {
     let user_uuid = Uuid::parse_str(&user_id).map_err(|_| OrganizationError::InvalidUserId)?;
@@ -203,6 +229,19 @@ pub async fn remove_organization_member(
     // Prevent users from removing themselves
     if user_uuid == auth_user.user.id {
         return Err(OrganizationError::CannotRemoveSelf);
+    }
+
+    let role = db::get_user_organization_role(&state.db_pool, user_uuid, &organization.id)
+        .await
+        .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    if let Some(role) = role {
+        if role == OrgRole::OrgOwner {
+            organization::require_owner(&state.authz, &auth_user, &organization.id).await?;
+        }
+        state
+            .authz
+            .revoke(organization::member(user_uuid, &role, &organization.id))
+            .await?;
     }
 
     db::remove_user_from_organization(&state.db_pool, user_uuid, &organization.id)
@@ -222,16 +261,11 @@ pub struct OrgMemberListResponse {
     pub role: String,
 }
 
+#[authorized(CanView)]
 pub async fn list_organization_members(
     State(state): State<AppState>,
-    OrgContext {
-        organization, role, ..
-    }: OrgContext,
+    CurrentOrg(organization): CurrentOrg,
 ) -> Result<Json<Vec<OrgMemberListResponse>>, OrganizationError> {
-    if role.is_none() {
-        return Err(AuthError::Forbidden.into());
-    }
-
     let members = db::list_organization_members(&state.db_pool, &organization.id)
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
@@ -256,23 +290,40 @@ pub struct UpdateOrgMemberRoleRequest {
     pub role: String,
 }
 
+#[authorized(CanManageMembers)]
 pub async fn update_organization_member_role(
     State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     axum::extract::Path(user_id): axum::extract::Path<String>,
     Json(req): Json<UpdateOrgMemberRoleRequest>,
 ) -> Result<StatusCode, OrganizationError> {
     let user_uuid = Uuid::parse_str(&user_id).map_err(|_| OrganizationError::InvalidUserId)?;
+    let role = OrgRole::parse(&req.role).ok_or(OrganizationError::InvalidRole)?;
 
-    let role = match req.role.as_str() {
-        "org_admin" => OrgRole::OrgAdmin,
-        "org_user" => OrgRole::OrgUser,
-        _ => return Err(OrganizationError::InvalidRole),
-    };
+    let current = db::get_user_organization_role(&state.db_pool, user_uuid, &organization.id)
+        .await
+        .map_err(|e| OrganizationError::Database(e.to_string()))?
+        .ok_or(OrganizationError::MemberNotFound)?;
+    if current == role {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if current == OrgRole::OrgOwner || role == OrgRole::OrgOwner {
+        organization::require_owner(&state.authz, &auth_user, &organization.id).await?;
+    }
 
-    db::update_organization_membership_role(&state.db_pool, user_uuid, &organization.id, &role)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    db::update_organization_membership_role(&mut *tx, user_uuid, &organization.id, &role)
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    state
+        .authz
+        .commit_with(
+            tx,
+            vec![organization::member(user_uuid, &role, &organization.id)],
+            vec![organization::member(user_uuid, &current, &organization.id)],
+        )
+        .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -287,12 +338,25 @@ pub enum OrganizationError {
     InvalidRole,
     #[error("Organization not found")]
     NotFound,
+    #[error("Not a member of the organization")]
+    MemberNotFound,
     #[error("Cannot remove yourself")]
     CannotRemoveSelf,
     #[error("Database error: {0}")]
     Database(String),
     #[error("Auth error: {0}")]
     Auth(#[from] AuthError),
+    #[error(transparent)]
+    Authz(#[from] AuthzError),
+}
+
+impl From<CommitError> for OrganizationError {
+    fn from(error: CommitError) -> Self {
+        match error {
+            CommitError::Authz(e) => OrganizationError::Authz(e),
+            CommitError::Database(e) => OrganizationError::Database(e.to_string()),
+        }
+    }
 }
 
 impl axum::response::IntoResponse for OrganizationError {
@@ -305,11 +369,16 @@ impl axum::response::IntoResponse for OrganizationError {
             }
             OrganizationError::InvalidRole => (
                 StatusCode::BAD_REQUEST,
-                "Invalid role. Must be 'org_admin' or 'org_user'".to_string(),
+                "Invalid role. Must be 'org_owner', 'org_admin', 'org_writer' or 'org_user'"
+                    .to_string(),
             ),
             OrganizationError::NotFound => {
                 (StatusCode::NOT_FOUND, "Organization not found".to_string())
             }
+            OrganizationError::MemberNotFound => (
+                StatusCode::NOT_FOUND,
+                "Not a member of the organization".to_string(),
+            ),
             OrganizationError::CannotRemoveSelf => (
                 StatusCode::BAD_REQUEST,
                 "Cannot remove yourself".to_string(),
@@ -322,6 +391,7 @@ impl axum::response::IntoResponse for OrganizationError {
                 )
             }
             OrganizationError::Auth(e) => return e.into_response(),
+            OrganizationError::Authz(e) => return e.into_response(),
         };
         (status, Json(serde_json::json!({ "error": message }))).into_response()
     }

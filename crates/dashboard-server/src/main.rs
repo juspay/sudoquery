@@ -12,6 +12,7 @@ use serde_json::json;
 use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+mod authz;
 mod clickhouse;
 mod db;
 mod entities;
@@ -24,13 +25,16 @@ mod provisioning;
 mod routes;
 mod state;
 
+use authz::{authorized, declare_resource};
 use keycloak::KeycloakAdmin;
-use middleware::auth::{AuthUser, WorkspaceAccess};
+use middleware::{AuthUser, CurrentWorkspace};
 use models::ChatCompletionRequest;
 use opensearch::OpenSearch;
 use sea_orm::Database;
 use sqlx::postgres::PgPoolOptions;
 use state::AppState;
+
+declare_resource!(Workspace);
 
 async fn health_check(State(s): State<AppState>) -> impl IntoResponse {
     // Test PostgreSQL connection
@@ -84,9 +88,10 @@ async fn health_check(State(s): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+#[authorized(CanView)]
 async fn get_events_today_count(
     State(s): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> impl IntoResponse {
     let timezone = workspace.timezone.as_deref().unwrap_or("Asia/Kolkata");
     let query = format!(
@@ -116,9 +121,10 @@ async fn get_events_today_count(
     }
 }
 
+#[authorized(CanView)]
 async fn get_events(
     State(s): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> impl IntoResponse {
     let query = "SELECT event_name FROM events_v2 GROUP BY event_name";
     match clickhouse::execute_workspace_query(
@@ -147,9 +153,10 @@ async fn get_events(
     }
 }
 
+#[authorized(CanView)]
 async fn get_event_props(
     State(s): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let event_name = match params.get("event_name") {
@@ -201,9 +208,10 @@ struct RawQueryRequest {
     query: String,
 }
 
+#[authorized(CanView)]
 async fn run_raw_query(
     State(s): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<RawQueryRequest>,
 ) -> impl IntoResponse {
     let trimmed_query = req.query.trim();
@@ -419,6 +427,8 @@ async fn main() {
         tracing::warn!("ADMIN_API_TOKEN is not set; the admin API is disabled");
     }
 
+    let authz = authz::Authorizer::from_env(&db_pool).await;
+
     let state = AppState {
         http: Client::new(),
         litellm_url: get_llm_api_endpoint(),
@@ -436,10 +446,25 @@ async fn main() {
         opensearch,
         provisioning,
         admin_api_token,
+        authz,
     };
 
-    let api_routes = Router::new()
+    let public = Router::new()
         .route("/health", get(health_check))
+        .route("/timezones", get(routes::workspaces::get_timezones));
+
+    let admin = Router::new()
+        .route(
+            "/admin/workspaces/{workspace_id}",
+            get(routes::admin::get_workspace_provisioning),
+        )
+        .route(
+            "/admin/workspaces/{workspace_id}/provision",
+            post(routes::admin::provision_workspace),
+        )
+        .route("/admin/authz/sync", post(routes::admin::sync_authz));
+
+    let authenticated = Router::new()
         .route("/events", get(get_events))
         .route("/events/today/count", get(get_events_today_count))
         .route("/event_props", get(get_event_props))
@@ -508,16 +533,6 @@ async fn main() {
         .route(
             "/workspace/tokens",
             get(routes::workspaces::get_workspace_tokens),
-        )
-        .route("/timezones", get(routes::workspaces::get_timezones))
-        // Admin routes (X-Admin-Token)
-        .route(
-            "/admin/workspaces/{workspace_id}",
-            get(routes::admin::get_workspace_provisioning),
-        )
-        .route(
-            "/admin/workspaces/{workspace_id}/provision",
-            post(routes::admin::provision_workspace),
         )
         // Workspace member routes
         .route(
@@ -674,7 +689,13 @@ async fn main() {
         .route("/session/{session_id}", post(routes::sessions::get_session))
         .route("/histogram", post(routes::aggregations::histogram))
         .route("/facets", post(routes::aggregations::facets))
-        .with_state(state);
+        // route_layer: an unknown path stays 404 instead of 401.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            middleware::authenticate,
+        ));
+
+    let api_routes = public.merge(admin).merge(authenticated).with_state(state);
 
     let router = Router::new().nest("/api", api_routes);
 

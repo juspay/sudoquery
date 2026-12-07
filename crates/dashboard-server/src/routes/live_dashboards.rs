@@ -10,8 +10,11 @@ use uuid::Uuid;
 
 use crate::{
     AppState, clickhouse, db,
-    middleware::{WorkspaceAdmin, WorkspaceContext},
+    middleware::CurrentWorkspace,
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Request/Response Types ============
 
@@ -75,9 +78,10 @@ pub struct ListDashboardsResponse {
 
 // ============ Create Dashboard ============
 
+#[authorized(CanEdit)]
 pub async fn create_dashboard(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<CreateDashboardRequest>,
 ) -> Result<(StatusCode, Json<DashboardResponse>), DashboardError> {
     let dashboard = db::create_dashboard(
@@ -97,16 +101,11 @@ pub async fn create_dashboard(
 
 // ============ List Dashboards ============
 
+#[authorized(CanView)]
 pub async fn list_dashboards(
     State(state): State<AppState>,
-    WorkspaceContext {
-        workspace, role, ..
-    }: WorkspaceContext,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<ListDashboardsResponse>, DashboardError> {
-    if role.is_none() {
-        return Err(DashboardError::Forbidden);
-    }
-
     let dashboards = db::get_dashboards(&state.db_pool, &workspace.id)
         .await
         .map_err(|e| DashboardError::Database(e.to_string()))?;
@@ -121,17 +120,12 @@ pub async fn list_dashboards(
 
 // ============ Get Dashboard ============
 
+#[authorized(CanView)]
 pub async fn get_dashboard(
     State(state): State<AppState>,
-    WorkspaceContext {
-        workspace, role, ..
-    }: WorkspaceContext,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Query(query): Query<GetDashboardQuery>,
 ) -> Result<Json<DashboardResponse>, DashboardError> {
-    if role.is_none() {
-        return Err(DashboardError::Forbidden);
-    }
-
     let dashboard_id =
         Uuid::parse_str(&query.dashboard_id).map_err(|_| DashboardError::InvalidDashboardId)?;
 
@@ -191,9 +185,10 @@ pub async fn get_dashboard(
 
 // ============ Update Dashboard ============
 
+#[authorized(CanEdit)]
 pub async fn update_dashboard(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<UpdateDashboardRequest>,
 ) -> Result<Json<DashboardResponse>, DashboardError> {
     let dashboard_id =
@@ -227,9 +222,10 @@ pub async fn update_dashboard(
 
 // ============ Delete Dashboard ============
 
+#[authorized(CanEdit)]
 pub async fn delete_dashboard(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Query(query): Query<DeleteDashboardQuery>,
 ) -> Result<StatusCode, DashboardError> {
     let dashboard_id =
@@ -254,9 +250,10 @@ pub async fn delete_dashboard(
 
 // ============ Test Run Dashboard ============
 
+#[authorized(CanEdit)]
 pub async fn test_run_dashboard(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<TestRunDashboardRequest>,
 ) -> Result<Json<DashboardResponse>, DashboardError> {
     // Execute query against ClickHouse
@@ -318,7 +315,6 @@ pub enum DashboardError {
     Database(String),
     NotFound,
     InvalidDashboardId,
-    Forbidden,
 }
 
 impl axum::response::IntoResponse for DashboardError {
@@ -335,10 +331,6 @@ impl axum::response::IntoResponse for DashboardError {
             DashboardError::InvalidDashboardId => {
                 (StatusCode::BAD_REQUEST, "Invalid dashboard ID".to_string())
             }
-            DashboardError::Forbidden => (
-                StatusCode::FORBIDDEN,
-                "Insufficient permissions".to_string(),
-            ),
         };
 
         (status, Json(serde_json::json!({ "error": message }))).into_response()

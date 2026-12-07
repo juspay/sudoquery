@@ -1,16 +1,20 @@
 use axum::{extract::State, http::StatusCode, response::Json};
-use canonical_event::WorkspaceId;
 use sea_orm::{ActiveModelTrait, Set};
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
 
 use crate::{
     AppState,
+    authz::{
+        AuthzError, CommitError, Permission, Resource, authorized, declare_resource,
+        workspace::{self, Workspace},
+    },
     db::{self, DeletionStart, WorkspaceStatus},
     entities,
-    middleware::{AuthUser, OrgAdmin, OrgContext, WorkspaceAccess, WorkspaceAdminOrOrgAdmin},
+    middleware::{AuthUser, CurrentOrg, CurrentWorkspace},
     provisioning,
 };
+
+declare_resource!(Workspace);
 
 // ============ Create Workspace ============
 
@@ -30,29 +34,42 @@ pub struct CreateWorkspaceResponse {
     pub created_at: String,
 }
 
+#[authorized(organization::CanCreateWorkspace)]
 pub async fn create_workspace(
     State(state): State<AppState>,
-    OrgAdmin {
-        organization,
-        auth_user,
-    }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     Json(req): Json<CreateWorkspaceRequest>,
 ) -> Result<(StatusCode, Json<CreateWorkspaceResponse>), WorkspaceError> {
     // The workspace starts PENDING: its topic, ClickHouse database and user,
     // and OpenSearch data stream are provisioned through the admin API.
-    let workspace = db::create_workspace(&state.db_pool, Some(&organization.id), &req.name)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    let workspace = db::create_workspace(&mut tx, Some(&organization.id), &req.name)
         .await
         .map_err(|e| WorkspaceError::Database(e.to_string()))?;
 
     // Add the creator as workspace admin
-    db::add_user_to_workspace(
-        &state.db_pool,
-        auth_user.user.id,
-        &workspace.id,
-        &db::WorkspaceRole::WorkspaceAdmin,
-    )
-    .await
-    .map_err(|e| WorkspaceError::Database(e.to_string()))?;
+    let creator_role = db::WorkspaceRole::WorkspaceAdmin;
+    db::add_user_to_workspace(&mut *tx, auth_user.user.id, &workspace.id, &creator_role)
+        .await
+        .map_err(|e| WorkspaceError::Database(e.to_string()))?;
+
+    // A deleted workspace's id may come back: start from no tuples.
+    state
+        .authz
+        .forget(&Workspace::object(&workspace.id))
+        .await?;
+    state
+        .authz
+        .commit_with(
+            tx,
+            vec![
+                workspace::parent(&workspace.id, &organization.id),
+                workspace::member(auth_user.user.id, &creator_role, &workspace.id),
+            ],
+            vec![],
+        )
+        .await?;
 
     Ok((
         StatusCode::CREATED,
@@ -79,74 +96,98 @@ pub struct WorkspaceResponse {
     pub created_at: String,
 }
 
+impl From<db::Workspace> for WorkspaceResponse {
+    fn from(w: db::Workspace) -> Self {
+        WorkspaceResponse {
+            id: w.id.to_string(),
+            organization_id: w.organization_id.map(|id| id.to_string()),
+            name: w.name,
+            timezone: w.timezone,
+            status: w.status,
+            created_at: w.created_at.to_rfc3339(),
+        }
+    }
+}
+
+/// `None` when authorization is disabled.
+async fn viewable_workspaces(
+    state: &AppState,
+    user: uuid::Uuid,
+) -> Result<Option<Vec<db::Workspace>>, WorkspaceError> {
+    let Some(ids) = state
+        .authz
+        .list_objects::<Workspace>(user, workspace::CanView::RELATION)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let mut workspaces = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(workspace) = db::get_workspace_by_id(&state.db_pool, &id)
+            .await
+            .map_err(|e| WorkspaceError::Database(e.to_string()))?
+        {
+            workspaces.push(workspace);
+        }
+    }
+    workspaces.sort_by_key(|w| std::cmp::Reverse(w.created_at));
+    Ok(Some(workspaces))
+}
+
+#[authorized(organization::CanView)]
 pub async fn list_workspaces(
     State(state): State<AppState>,
-    OrgContext { organization, .. }: OrgContext,
+    CurrentOrg(organization): CurrentOrg,
     AuthUser { user, .. }: AuthUser,
 ) -> Result<Json<Vec<WorkspaceResponse>>, WorkspaceError> {
-    let workspaces =
-        db::list_user_workspaces_in_organization(&state.db_pool, user.id, &organization.id)
+    let workspaces = match viewable_workspaces(&state, user.id).await? {
+        Some(workspaces) => workspaces
+            .into_iter()
+            .filter(|w| w.organization_id.as_ref() == Some(&organization.id))
+            .collect(),
+        None => db::list_user_workspaces_in_organization(&state.db_pool, user.id, &organization.id)
             .await
-            .map_err(|e| WorkspaceError::Database(e.to_string()))?;
+            .map_err(|e| WorkspaceError::Database(e.to_string()))?,
+    };
 
-    let response: Vec<WorkspaceResponse> = workspaces
-        .into_iter()
-        .map(|p| WorkspaceResponse {
-            id: p.id.to_string(),
-            organization_id: p.organization_id.map(|id| id.to_string()),
-            name: p.name,
-            timezone: p.timezone,
-            status: p.status,
-            created_at: p.created_at.to_rfc3339(),
-        })
-        .collect();
-
-    Ok(Json(response))
+    Ok(Json(workspaces.into_iter().map(Into::into).collect()))
 }
 
 // ============ List My Workspaces ============
 
 pub async fn list_my_workspaces(
     State(state): State<AppState>,
-    auth_user: crate::middleware::AuthUser,
+    AuthUser { user, .. }: AuthUser,
 ) -> Result<Json<Vec<WorkspaceResponse>>, WorkspaceError> {
-    let workspace_ids = db::list_user_workspaces(&state.db_pool, auth_user.user.id)
-        .await
-        .map_err(|e| WorkspaceError::Database(e.to_string()))?;
-
-    let mut workspaces = Vec::new();
-    for workspace_id in workspace_ids {
-        if let Some(workspace) = db::get_workspace_by_id(&state.db_pool, &workspace_id)
-            .await
-            .map_err(|e| WorkspaceError::Database(e.to_string()))?
-        {
-            workspaces.push(WorkspaceResponse {
-                id: workspace.id.to_string(),
-                organization_id: workspace.organization_id.map(|id| id.to_string()),
-                name: workspace.name,
-                timezone: workspace.timezone,
-                status: workspace.status,
-                created_at: workspace.created_at.to_rfc3339(),
-            });
+    let workspaces = match viewable_workspaces(&state, user.id).await? {
+        Some(workspaces) => workspaces,
+        None => {
+            let mut workspaces = Vec::new();
+            for id in db::list_user_workspaces(&state.db_pool, user.id)
+                .await
+                .map_err(|e| WorkspaceError::Database(e.to_string()))?
+            {
+                if let Some(workspace) = db::get_workspace_by_id(&state.db_pool, &id)
+                    .await
+                    .map_err(|e| WorkspaceError::Database(e.to_string()))?
+                {
+                    workspaces.push(workspace);
+                }
+            }
+            workspaces
         }
-    }
+    };
 
-    Ok(Json(workspaces))
+    Ok(Json(workspaces.into_iter().map(Into::into).collect()))
 }
 
 // ============ Get Workspace ============
 
+#[authorized(CanView)]
 pub async fn get_workspace(
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<WorkspaceResponse>, WorkspaceError> {
-    Ok(Json(WorkspaceResponse {
-        id: workspace.id.to_string(),
-        organization_id: workspace.organization_id.map(|id| id.to_string()),
-        name: workspace.name,
-        timezone: workspace.timezone,
-        status: workspace.status,
-        created_at: workspace.created_at.to_rfc3339(),
-    }))
+    Ok(Json(workspace.into()))
 }
 
 // ============ Update Workspace Name ============
@@ -157,9 +198,10 @@ pub struct UpdateWorkspaceRequest {
     pub timezone: Option<String>,
 }
 
+#[authorized(CanUpdate)]
 pub async fn update_workspace(
     State(state): State<AppState>,
-    WorkspaceAdminOrOrgAdmin { workspace, .. }: WorkspaceAdminOrOrgAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<UpdateWorkspaceRequest>,
 ) -> Result<Json<WorkspaceResponse>, WorkspaceError> {
     use sea_orm::EntityTrait;
@@ -221,9 +263,10 @@ pub struct WorkspaceTokenResponse {
     pub created_at: String,
 }
 
+#[authorized(CanView)]
 pub async fn get_workspace_tokens(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<Vec<WorkspaceTokenResponse>>, WorkspaceError> {
     let tokens = db::list_tokens_by_workspace(&state.db_pool, &workspace.id)
         .await
@@ -245,24 +288,19 @@ pub async fn get_workspace_tokens(
 
 // ============ Delete Workspace ============
 
+#[authorized(CanDelete)]
 pub async fn delete_workspace(
     State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
-    headers: axum::http::HeaderMap,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<StatusCode, WorkspaceError> {
-    let workspace_id_str = headers
-        .get("X-Workspace-Id")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(WorkspaceError::InvalidWorkspaceId)?;
-
-    let workspace_id =
-        WorkspaceId::from_str(workspace_id_str).map_err(|_| WorkspaceError::InvalidWorkspaceId)?;
+    let workspace_id = workspace.id;
+    let organization_id = workspace.organization_id.ok_or(WorkspaceError::NotFound)?;
 
     // DELETING keeps provisioning away while the infrastructure is dropped.
     let start = db::start_deleting(
         &state.db_pool,
         &workspace_id,
-        &organization.id,
+        &organization_id,
         provisioning::STALE_CREATING_AFTER,
     )
     .await
@@ -275,7 +313,7 @@ pub async fn delete_workspace(
 
     // Drop the workspace's infrastructure before the row, so a failed drop
     // leaves the workspace DELETING, to delete again.
-    provisioning::deprovision_workspace(&state, &organization.id, &workspace_id)
+    provisioning::deprovision_workspace(&state, &organization_id, &workspace_id)
         .await
         .map_err(|e| {
             WorkspaceError::Deprovision(format!("Failed to delete workspace data: {e}"))
@@ -285,6 +323,12 @@ pub async fn delete_workspace(
         .await
         .map_err(|e| WorkspaceError::Database(e.to_string()))?;
 
+    // Tuples left behind grant nothing: the row is gone, and creating the id
+    // again clears them first.
+    if let Err(e) = state.authz.forget(&Workspace::object(&workspace_id)).await {
+        tracing::warn!("Workspace {workspace_id} deleted, but its OpenFGA tuples remain: {e}");
+    }
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -292,8 +336,6 @@ pub async fn delete_workspace(
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkspaceError {
-    #[error("Invalid workspace ID")]
-    InvalidWorkspaceId,
     #[error("Invalid timezone")]
     InvalidTimezone,
     #[error("Workspace not found")]
@@ -306,6 +348,17 @@ pub enum WorkspaceError {
     Deprovision(String),
     #[error(transparent)]
     Auth(#[from] crate::middleware::AuthError),
+    #[error(transparent)]
+    Authz(#[from] AuthzError),
+}
+
+impl From<CommitError> for WorkspaceError {
+    fn from(error: CommitError) -> Self {
+        match error {
+            CommitError::Authz(e) => WorkspaceError::Authz(e),
+            CommitError::Database(e) => WorkspaceError::Database(e.to_string()),
+        }
+    }
 }
 
 impl axum::response::IntoResponse for WorkspaceError {
@@ -313,9 +366,6 @@ impl axum::response::IntoResponse for WorkspaceError {
         use axum::http::StatusCode;
 
         let (status, message): (StatusCode, String) = match self {
-            WorkspaceError::InvalidWorkspaceId => {
-                (StatusCode::BAD_REQUEST, "Invalid workspace ID".to_string())
-            }
             WorkspaceError::InvalidTimezone => {
                 (StatusCode::BAD_REQUEST, "Invalid timezone".to_string())
             }
@@ -332,6 +382,7 @@ impl axum::response::IntoResponse for WorkspaceError {
                 )
             }
             WorkspaceError::Auth(e) => return e.into_response(),
+            WorkspaceError::Authz(e) => return e.into_response(),
         };
         (status, Json(serde_json::json!({ "error": message }))).into_response()
     }

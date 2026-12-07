@@ -4,7 +4,7 @@ use canonical_event::{OrgId, WorkspaceId};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
-use sqlx::PgPool;
+use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{MAX_SLUG_INSERT_ATTEMPTS, is_unique_violation};
@@ -60,7 +60,7 @@ pub struct WorkspaceWithToken {
 }
 
 pub async fn create_workspace(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     organization_id: Option<&OrgId>,
     name: &str,
 ) -> Result<WorkspaceWithToken, sqlx::Error> {
@@ -71,7 +71,7 @@ pub async fn create_workspace(
         let workspace_token = Uuid::from_bytes(*uuid7::uuid7().as_bytes());
         attempt += 1;
 
-        let mut tx = pool.begin().await?;
+        let mut tx = conn.begin().await?;
 
         let inserted = sqlx::query(
             r#"

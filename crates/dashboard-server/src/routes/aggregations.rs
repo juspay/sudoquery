@@ -5,10 +5,13 @@ use serde_json::Value;
 
 use crate::{
     AppState,
-    middleware::WorkspaceAccess,
+    middleware::CurrentWorkspace,
     opensearch::{Facets, Histogram},
     routes::search::{SearchError, workspace_scope},
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Request Types ============
 
@@ -36,9 +39,10 @@ pub struct FacetsRequest {
 
 // ============ Event Histogram ============
 
+#[authorized(CanView)]
 pub async fn histogram(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<HistogramRequest>,
 ) -> Result<Json<Histogram>, SearchError> {
     let scope = workspace_scope(&workspace)?;
@@ -55,9 +59,10 @@ pub async fn histogram(
 
 /// The query must hold a bounded `range` on `occured_at`, as for the session
 /// list: the aggregation reads every event it matches.
+#[authorized(CanView)]
 pub async fn facets(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<FacetsRequest>,
 ) -> Result<Json<Facets>, SearchError> {
     let scope = workspace_scope(&workspace)?;

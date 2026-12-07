@@ -1,0 +1,150 @@
+# `fga model test` suite for model.fga. Run from the repo root with:
+#   docker run --rm -v "$PWD/crates/dashboard-server/src/authz:/m:ro" -w /m \
+#     openfga/cli:v0.8.2 model test --tests model.fga.yaml
+name: sudoquery authorization model
+model_file: ./model.fga
+
+tuples:
+  - user: user:olive
+    relation: owner
+    object: organization:acme
+  - user: user:adam
+    relation: admin
+    object: organization:acme
+  - user: user:wanda
+    relation: writer
+    object: organization:acme
+  - user: user:vic
+    relation: viewer
+    object: organization:acme
+  - user: organization:acme
+    relation: parent
+    object: workspace:acme-web
+  - user: user:will
+    relation: admin
+    object: workspace:acme-web
+  - user: user:wes
+    relation: writer
+    object: workspace:acme-web
+  - user: user:val
+    relation: viewer
+    object: workspace:acme-web
+  - user: user:otto
+    relation: owner
+    object: organization:other
+  - user: organization:other
+    relation: parent
+    object: workspace:other-app
+
+tests:
+  - name: org roles grant their permissions and the ones below
+    check:
+      - user: user:olive
+        object: organization:acme
+        assertions:
+          can_delete_org: true
+          can_manage_billing: true
+          can_manage_members: true
+          can_create_workspace: true
+          can_update: true
+          can_view: true
+      - user: user:adam
+        object: organization:acme
+        assertions:
+          can_delete_org: false
+          can_manage_billing: false
+          can_manage_members: true
+          can_create_workspace: true
+          can_update: true
+          can_view: true
+      - user: user:wanda
+        object: organization:acme
+        assertions:
+          can_manage_members: false
+          can_create_workspace: false
+          can_update: false
+          can_view: true
+      - user: user:vic
+        object: organization:acme
+        assertions:
+          can_manage_members: false
+          can_view: true
+      - user: user:will
+        object: organization:acme
+        assertions:
+          can_view: false
+
+  - name: workspace access is inherited from the org
+    check:
+      - user: user:olive
+        object: workspace:acme-web
+        assertions:
+          can_delete: true
+          can_manage_members: true
+          can_edit: true
+          can_update: true
+          can_view: true
+      - user: user:adam
+        object: workspace:acme-web
+        assertions:
+          can_delete: false
+          can_manage_members: true
+          can_edit: true
+          can_update: true
+          can_view: true
+      - user: user:wanda
+        object: workspace:acme-web
+        assertions:
+          can_manage_members: false
+          can_edit: true
+          can_view: true
+      - user: user:vic
+        object: workspace:acme-web
+        assertions:
+          can_edit: false
+          can_view: true
+
+  - name: direct workspace roles stay inside the workspace
+    check:
+      - user: user:will
+        object: workspace:acme-web
+        assertions:
+          can_delete: false
+          can_manage_members: true
+          can_edit: true
+          can_update: true
+          can_view: true
+      - user: user:wes
+        object: workspace:acme-web
+        assertions:
+          can_manage_members: false
+          can_update: false
+          can_edit: true
+          can_view: true
+      - user: user:val
+        object: workspace:acme-web
+        assertions:
+          can_edit: false
+          can_view: true
+
+  - name: nothing crosses orgs
+    check:
+      - user: user:olive
+        object: workspace:other-app
+        assertions:
+          can_view: false
+      - user: user:otto
+        object: workspace:acme-web
+        assertions:
+          can_view: false
+    list_objects:
+      - user: user:vic
+        type: workspace
+        assertions:
+          can_view:
+            - workspace:acme-web
+      - user: user:otto
+        type: workspace
+        assertions:
+          can_delete:
+            - workspace:other-app

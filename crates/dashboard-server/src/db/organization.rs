@@ -1,7 +1,7 @@
 use canonical_event::OrgId;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{MAX_SLUG_INSERT_ATTEMPTS, is_unique_violation};
@@ -16,11 +16,15 @@ pub struct Organization {
     pub updated_at: DateTime<Utc>,
 }
 
-pub async fn create_organization(pool: &PgPool, name: &str) -> Result<Organization, sqlx::Error> {
+pub async fn create_organization(
+    conn: &mut PgConnection,
+    name: &str,
+) -> Result<Organization, sqlx::Error> {
     let mut attempt = 0;
     loop {
         let id = ids::generate_org_id(name);
         attempt += 1;
+        let mut insert = conn.begin().await?;
         match sqlx::query_as::<_, Organization>(
             r#"
             INSERT INTO organizations (id, name)
@@ -30,13 +34,16 @@ pub async fn create_organization(pool: &PgPool, name: &str) -> Result<Organizati
         )
         .bind(&id)
         .bind(name)
-        .fetch_one(pool)
+        .fetch_one(&mut *insert)
         .await
         {
-            Ok(organization) => return Ok(organization),
+            Ok(organization) => {
+                insert.commit().await?;
+                return Ok(organization);
+            }
             // A unique violation means the random slug suffix collided with
-            // an existing organization; dropping out of the match retries
-            // with a fresh suffix.
+            // an existing organization; dropping `insert` rolls the attempt
+            // back and the loop retries with a fresh suffix.
             Err(err) if attempt < MAX_SLUG_INSERT_ATTEMPTS && is_unique_violation(&err) => {
                 tracing::warn!(
                     "generated organization slug '{}' collided (attempt {}/{}); regenerating suffix",
@@ -114,8 +121,7 @@ pub async fn list_user_organizations(
             o.created_at,
             o.updated_at,
             CASE
-                WHEN om.role = 'org_admin' THEN 'org_admin'
-                WHEN om.role = 'org_user' THEN 'org_user'
+                WHEN om.role IS NOT NULL THEN om.role::text
                 WHEN pm.role IS NOT NULL THEN 'workspace_' || pm.role
                 ELSE 'none'
             END AS access_level

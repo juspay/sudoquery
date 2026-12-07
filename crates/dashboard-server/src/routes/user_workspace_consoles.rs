@@ -6,7 +6,13 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{AppState, db, middleware::WorkspaceAccess};
+use crate::{
+    AppState, db,
+    middleware::{AuthUser, CurrentWorkspace},
+};
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Request/Response Types ============
 
@@ -50,13 +56,11 @@ pub struct ConsoleResponse {
 
 // ============ Create Console ============
 
+#[authorized(CanView)]
 pub async fn create_console(
     State(state): State<AppState>,
-    WorkspaceAccess {
-        workspace,
-        auth_user,
-        ..
-    }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
+    auth_user: AuthUser,
     Json(req): Json<CreateConsoleRequest>,
 ) -> Result<(StatusCode, Json<ConsoleResponse>), ConsoleError> {
     let console = db::create_console(
@@ -82,13 +86,11 @@ pub struct ConsoleListItem {
     pub updated_at: String,
 }
 
+#[authorized(CanView)]
 pub async fn list_consoles(
     State(state): State<AppState>,
-    WorkspaceAccess {
-        workspace,
-        auth_user,
-        ..
-    }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
+    auth_user: AuthUser,
 ) -> Result<Json<Vec<ConsoleListItem>>, ConsoleError> {
     let consoles =
         db::list_consoles_by_user_and_workspace(&state.db_pool, auth_user.user.id, &workspace.id)
@@ -110,9 +112,10 @@ pub async fn list_consoles(
 
 // ============ Get Single Console ============
 
+#[authorized(CanView)]
 pub async fn get_console(
     State(state): State<AppState>,
-    WorkspaceAccess { auth_user, .. }: WorkspaceAccess,
+    auth_user: AuthUser,
     Query(query): Query<GetConsoleQuery>,
 ) -> Result<Json<ConsoleResponse>, ConsoleError> {
     let console_id =
@@ -128,9 +131,10 @@ pub async fn get_console(
 
 // ============ Update Console ============
 
+#[authorized(CanView)]
 pub async fn update_console(
     State(state): State<AppState>,
-    WorkspaceAccess { auth_user, .. }: WorkspaceAccess,
+    auth_user: AuthUser,
     Json(req): Json<UpdateConsoleRequest>,
 ) -> Result<Json<ConsoleResponse>, ConsoleError> {
     let console_id =
@@ -156,9 +160,10 @@ pub async fn update_console(
 
 // ============ Delete Console ============
 
+#[authorized(CanView)]
 pub async fn delete_console(
     State(state): State<AppState>,
-    WorkspaceAccess { auth_user, .. }: WorkspaceAccess,
+    auth_user: AuthUser,
     Query(query): Query<DeleteConsoleQuery>,
 ) -> Result<StatusCode, ConsoleError> {
     let console_id =

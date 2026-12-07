@@ -7,9 +7,14 @@ use canonical_event::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppState, db,
-    middleware::{AuthUser, WorkspaceAdmin, WorkspaceContext},
+    AppState,
+    authz::workspace,
+    db,
+    middleware::{AuthError, AuthUser, CurrentWorkspace},
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Create/Update Property Description ============
 
@@ -34,9 +39,10 @@ pub struct PropertyDescriptionResponse {
 }
 
 /// Create or update property description (requires workspace admin)
+#[authorized(CanEdit)]
 pub async fn upsert_property_description(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<UpsertPropertyDescriptionRequest>,
 ) -> Result<(StatusCode, Json<PropertyDescriptionResponse>), PropertyDescriptionError> {
     let desc = db::upsert_property_description(
@@ -80,17 +86,12 @@ pub struct ListPropertyDescriptionsResponse {
 /// List property descriptions for a workspace
 /// - If event_name is provided, filters by event
 /// - Otherwise returns all property descriptions for the workspace
+#[authorized(CanView)]
 pub async fn list_property_descriptions(
     State(state): State<AppState>,
-    WorkspaceContext {
-        workspace, role, ..
-    }: WorkspaceContext,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Query(query): Query<ListPropertyDescriptionsQuery>,
 ) -> Result<Json<ListPropertyDescriptionsResponse>, PropertyDescriptionError> {
-    if role.is_none() {
-        return Err(PropertyDescriptionError::Forbidden);
-    }
-
     let descriptions = if let Some(event_name) = query.event_name {
         db::list_property_descriptions_by_event(&state.db_pool, &workspace.id, &event_name)
             .await
@@ -133,16 +134,14 @@ pub struct GetPropertyDescriptionQuery {
 pub async fn get_property_description(
     State(state): State<AppState>,
     Query(query): Query<GetPropertyDescriptionQuery>,
-    AuthUser { user, .. }: AuthUser,
+    auth_user: AuthUser,
 ) -> Result<Json<PropertyDescriptionResponse>, PropertyDescriptionError> {
-    // Check user has access to this workspace
-    let role = db::get_user_workspace_role(&state.db_pool, user.id, &query.workspace_id)
+    // The workspace is a query parameter here, not X-Workspace-Id.
+    state
+        .authz
+        .require::<workspace::CanView>(&auth_user, &query.workspace_id)
         .await
-        .map_err(|e| PropertyDescriptionError::Database(e.to_string()))?;
-
-    if role.is_none() {
-        return Err(PropertyDescriptionError::Forbidden);
-    }
+        .map_err(PropertyDescriptionError::Auth)?;
 
     let desc = db::get_property_description(
         &state.db_pool,
@@ -172,7 +171,7 @@ pub async fn get_property_description(
 pub enum PropertyDescriptionError {
     Database(String),
     NotFound,
-    Forbidden,
+    Auth(AuthError),
 }
 
 impl axum::response::IntoResponse for PropertyDescriptionError {
@@ -189,10 +188,7 @@ impl axum::response::IntoResponse for PropertyDescriptionError {
                 StatusCode::NOT_FOUND,
                 "Property description not found".to_string(),
             ),
-            PropertyDescriptionError::Forbidden => (
-                StatusCode::FORBIDDEN,
-                "Insufficient permissions".to_string(),
-            ),
+            PropertyDescriptionError::Auth(e) => return e.into_response(),
         };
 
         (status, Json(serde_json::json!({ "error": message }))).into_response()

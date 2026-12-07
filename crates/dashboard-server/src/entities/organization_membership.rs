@@ -5,8 +5,12 @@ use serde::{Deserialize, Serialize};
 #[derive(EnumIter, DeriveActiveEnum, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[sea_orm(rs_type = "String", db_type = "Enum", enum_name = "org_role")]
 pub enum OrgRole {
+    #[sea_orm(string_value = "org_owner")]
+    OrgOwner,
     #[sea_orm(string_value = "org_admin")]
     OrgAdmin,
+    #[sea_orm(string_value = "org_writer")]
+    OrgWriter,
     #[sea_orm(string_value = "org_user")]
     OrgUser,
 }

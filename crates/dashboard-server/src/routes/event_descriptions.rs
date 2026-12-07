@@ -7,9 +7,14 @@ use canonical_event::WorkspaceId;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AppState, db,
-    middleware::{AuthUser, OrgAdmin, OrgContext, WorkspaceAdmin, WorkspaceContext},
+    AppState,
+    authz::workspace,
+    db,
+    middleware::{AuthError, AuthUser, CurrentWorkspace},
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Create/Update Event Description ============
 
@@ -30,45 +35,12 @@ pub struct EventDescriptionResponse {
 }
 
 /// Create or update event description (requires workspace admin)
+#[authorized(CanEdit)]
 pub async fn upsert_event_description(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<UpsertEventDescriptionRequest>,
 ) -> Result<(StatusCode, Json<EventDescriptionResponse>), EventDescriptionError> {
-    let desc = db::upsert_event_description(
-        &state.db_pool,
-        &workspace.id,
-        &req.event_name,
-        &req.description,
-    )
-    .await
-    .map_err(|e| EventDescriptionError::Database(e.to_string()))?;
-
-    Ok((
-        StatusCode::OK,
-        Json(EventDescriptionResponse {
-            id: desc.id.to_string(),
-            workspace_id: desc.workspace_id.to_string(),
-            event_name: desc.event_name,
-            description: desc.description,
-            created_at: desc.created_at.to_rfc3339(),
-            updated_at: desc.updated_at.to_rfc3339(),
-        }),
-    ))
-}
-
-/// Create or update event description as org admin (requires X-Workspace-Id header)
-pub async fn upsert_event_description_as_org_admin(
-    State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
-    WorkspaceContext { workspace, .. }: WorkspaceContext,
-    Json(req): Json<UpsertEventDescriptionRequest>,
-) -> Result<(StatusCode, Json<EventDescriptionResponse>), EventDescriptionError> {
-    // Verify workspace belongs to this organization
-    if workspace.organization_id != Some(organization.id) {
-        return Err(EventDescriptionError::Forbidden);
-    }
-
     let desc = db::upsert_event_description(
         &state.db_pool,
         &workspace.id,
@@ -104,16 +76,11 @@ pub struct ListEventDescriptionsResponse {
 }
 
 /// List all event descriptions for a workspace (any workspace member)
+#[authorized(CanView)]
 pub async fn list_event_descriptions(
     State(state): State<AppState>,
-    WorkspaceContext {
-        workspace, role, ..
-    }: WorkspaceContext,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<ListEventDescriptionsResponse>, EventDescriptionError> {
-    if role.is_none() {
-        return Err(EventDescriptionError::Forbidden);
-    }
-
     let descriptions = db::list_event_descriptions_by_workspace(&state.db_pool, &workspace.id)
         .await
         .map_err(|e| EventDescriptionError::Database(e.to_string()))?;
@@ -147,16 +114,14 @@ pub struct GetEventDescriptionQuery {
 pub async fn get_event_description(
     State(state): State<AppState>,
     Query(query): Query<GetEventDescriptionQuery>,
-    AuthUser { user, .. }: AuthUser,
+    auth_user: AuthUser,
 ) -> Result<Json<EventDescriptionResponse>, EventDescriptionError> {
-    // Check user has access to this workspace
-    let role = db::get_user_workspace_role(&state.db_pool, user.id, &query.workspace_id)
+    // The workspace is a query parameter here, not X-Workspace-Id.
+    state
+        .authz
+        .require::<workspace::CanView>(&auth_user, &query.workspace_id)
         .await
-        .map_err(|e| EventDescriptionError::Database(e.to_string()))?;
-
-    if role.is_none() {
-        return Err(EventDescriptionError::Forbidden);
-    }
+        .map_err(EventDescriptionError::Auth)?;
 
     let desc = db::get_event_description(&state.db_pool, &query.workspace_id, &query.event_name)
         .await
@@ -179,7 +144,7 @@ pub async fn get_event_description(
 pub enum EventDescriptionError {
     Database(String),
     NotFound,
-    Forbidden,
+    Auth(AuthError),
 }
 
 impl axum::response::IntoResponse for EventDescriptionError {
@@ -196,10 +161,7 @@ impl axum::response::IntoResponse for EventDescriptionError {
                 StatusCode::NOT_FOUND,
                 "Event description not found".to_string(),
             ),
-            EventDescriptionError::Forbidden => (
-                StatusCode::FORBIDDEN,
-                "Insufficient permissions".to_string(),
-            ),
+            EventDescriptionError::Auth(e) => return e.into_response(),
         };
 
         (status, Json(serde_json::json!({ "error": message }))).into_response()

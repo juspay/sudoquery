@@ -1,29 +1,46 @@
 use canonical_event::{OrgId, WorkspaceId};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type, PartialEq)]
 #[sqlx(type_name = "org_role", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // spelled like the Postgres values, e.g. `org_owner`
 pub enum OrgRole {
+    OrgOwner,
     OrgAdmin,
+    OrgWriter,
     OrgUser,
 }
 
 impl OrgRole {
     pub fn as_str(&self) -> &'static str {
         match self {
+            OrgRole::OrgOwner => "org_owner",
             OrgRole::OrgAdmin => "org_admin",
+            OrgRole::OrgWriter => "org_writer",
             OrgRole::OrgUser => "org_user",
+        }
+    }
+
+    pub fn parse(role: &str) -> Option<Self> {
+        match role {
+            "org_owner" => Some(OrgRole::OrgOwner),
+            "org_admin" => Some(OrgRole::OrgAdmin),
+            "org_writer" => Some(OrgRole::OrgWriter),
+            "org_user" => Some(OrgRole::OrgUser),
+            _ => None,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type, PartialEq)]
 #[sqlx(type_name = "workspace_role", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // spelled like the Postgres values, e.g. `workspace_admin`
 pub enum WorkspaceRole {
     WorkspaceAdmin,
+    WorkspaceWriter,
     WorkspaceUser,
 }
 
@@ -31,7 +48,17 @@ impl WorkspaceRole {
     pub fn as_str(&self) -> &'static str {
         match self {
             WorkspaceRole::WorkspaceAdmin => "workspace_admin",
+            WorkspaceRole::WorkspaceWriter => "workspace_writer",
             WorkspaceRole::WorkspaceUser => "workspace_user",
+        }
+    }
+
+    pub fn parse(role: &str) -> Option<Self> {
+        match role {
+            "workspace_admin" => Some(WorkspaceRole::WorkspaceAdmin),
+            "workspace_writer" => Some(WorkspaceRole::WorkspaceWriter),
+            "workspace_user" => Some(WorkspaceRole::WorkspaceUser),
+            _ => None,
         }
     }
 }
@@ -59,7 +86,7 @@ pub struct WorkspaceMembership {
 // Organization membership functions
 
 pub async fn add_user_to_organization(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     user_id: Uuid,
     organization_id: &OrgId,
     role: &OrgRole,
@@ -78,7 +105,7 @@ pub async fn add_user_to_organization(
     .bind(user_id)
     .bind(organization_id)
     .bind(role)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
 }
 
@@ -140,7 +167,7 @@ pub async fn remove_user_from_organization(
 }
 
 pub async fn update_organization_membership_role(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     user_id: Uuid,
     organization_id: &OrgId,
     role: &OrgRole,
@@ -155,7 +182,7 @@ pub async fn update_organization_membership_role(
     .bind(user_id)
     .bind(organization_id)
     .bind(role)
-    .execute(pool)
+    .execute(executor)
     .await?;
 
     Ok(())
@@ -182,7 +209,7 @@ pub async fn list_organization_members(
 // Workspace membership functions
 
 pub async fn add_user_to_workspace(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     user_id: Uuid,
     workspace_id: &WorkspaceId,
     role: &WorkspaceRole,
@@ -201,73 +228,8 @@ pub async fn add_user_to_workspace(
     .bind(user_id)
     .bind(workspace_id)
     .bind(role)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
-}
-
-pub async fn get_user_workspace_role(
-    pool: &PgPool,
-    user_id: Uuid,
-    workspace_id: &WorkspaceId,
-) -> Result<Option<WorkspaceRole>, sqlx::Error> {
-    // First check for direct workspace membership
-    let result: Option<(WorkspaceRole,)> = sqlx::query_as(
-        r#"
-        SELECT role
-        FROM workspace_memberships
-        WHERE user_id = $1 AND workspace_id = $2
-        "#,
-    )
-    .bind(user_id)
-    .bind(workspace_id)
-    .fetch_optional(pool)
-    .await?;
-
-    if result.is_some() {
-        return Ok(result.map(|r| r.0));
-    }
-
-    // Check if user is org admin (grant admin role on all workspaces)
-    let org_admin: Option<(i32,)> = sqlx::query_as(
-        r#"
-        SELECT 1
-        FROM organization_memberships om
-        JOIN workspaces p ON p.organization_id = om.organization_id
-        WHERE om.user_id = $1
-          AND p.id = $2
-          AND om.role::text = 'org_admin'
-        "#,
-    )
-    .bind(user_id)
-    .bind(workspace_id)
-    .fetch_optional(pool)
-    .await?;
-
-    if org_admin.is_some() {
-        return Ok(Some(WorkspaceRole::WorkspaceAdmin));
-    }
-
-    // Check if user is org member (grant user role on workspaces)
-    let org_member: Option<(i32,)> = sqlx::query_as(
-        r#"
-        SELECT 1
-        FROM organization_memberships om
-        JOIN workspaces p ON p.organization_id = om.organization_id
-        WHERE om.user_id = $1
-          AND p.id = $2
-          AND om.role::text = 'org_user'
-        "#,
-    )
-    .bind(user_id)
-    .bind(workspace_id)
-    .fetch_optional(pool)
-    .await?;
-
-    if org_member.is_some() {
-        return Ok(Some(WorkspaceRole::WorkspaceUser));
-    }
-
-    Ok(None)
 }
 
 pub async fn get_workspace_membership(

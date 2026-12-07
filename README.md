@@ -84,6 +84,7 @@ cargo xtask ps           # check that containers are up and healthy
 | Redpanda (Kafka) | `localhost:19092`, Console at http://localhost:8081 |
 | ClickHouse | http://localhost:8123 (native TCP on `19000`), chproxy on `9090` |
 | OpenSearch | http://localhost:9200, Dashboards at http://localhost:5601 |
+| OpenFGA | gRPC `localhost:18081`, HTTP API http://localhost:18080 |
 | Keycloak | http://localhost:8080 (`admin` / `admin`) |
 | MinIO | http://localhost:9000, console at http://localhost:9001 (`minioadmin` / `minioadmin`) |
 | LocalStack (KMS) | http://localhost:4566 |
@@ -114,6 +115,10 @@ SINK_CONFIG=crates/sink-opensearch/cac.toml cargo run -p sink-opensearch
 cargo run -p kafka-to-s3   # see its README for the required env vars
 ```
 
+Each dashboard-server route names the OpenFGA permission it needs with
+`#[authorized(...)]`; the model and how checks work are in
+`crates/dashboard-server/src/authz.rs` and `src/authz/model.fga`.
+
 dashboard-server reads a `.env` file in its working directory. Main settings:
 
 | Variable | Purpose / default |
@@ -126,7 +131,9 @@ dashboard-server reads a `.env` file in its working directory. Main settings:
 | `KAFKA_BROKER_URL` | `localhost:19092` |
 | `WORKSPACE_TOPIC_TEMPLATE` | `events.{org_id}.{workspace_id}` |
 | `OPENSEARCH_URL`, `OPENSEARCH_INDEX` | `http://localhost:9200`, `events-{org_id}-{workspace_id}` |
-| `ADMIN_API_TOKEN` | Enables the admin (provisioning) API |
+| `ADMIN_API_TOKEN` | Enables the admin API (provisioning, `POST /admin/authz/sync`) |
+| `AUTHZ_PROVIDER` | `openfga` (default) or `disabled`, which lets every signed-in user do anything |
+| `OPENFGA_URL`, `OPENFGA_STORE`, `OPENFGA_API_TOKEN` | OpenFGA's gRPC endpoint (`http://localhost:18081` for compose; required unless authorization is disabled), the store, created on first start and filled from Postgres (default `sudoquery`), and its pre-shared key, if it has one |
 | `LLM_API_KEY`, `LLM_API_ENDPOINT` | OpenAI-compatible chat completions endpoint for the chat assistant |
 
 ### 4. Run the dashboard

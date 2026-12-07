@@ -1,7 +1,7 @@
 use crate::{
     AppState,
     db::{ChatType, chat, message},
-    middleware::{WorkspaceAccess, auth::AuthUser},
+    middleware::{AuthUser, CurrentWorkspace},
     routes::llm_chatv1::constants::get_system_prompt,
 };
 use axum::{
@@ -22,6 +22,9 @@ use super::execute_tool;
 use super::tools::get_tools;
 
 use super::types::{ChatMessage, ChatResponse, MessageRole, ResponseAccumulator};
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 const CLIENT_HANDLED_TOOLS: &[&str] = &["request_datetime_range", "request_single_datetime"];
 
@@ -57,10 +60,11 @@ impl axum::response::IntoResponse for ChatHandlerError {
     }
 }
 
+#[authorized(CanView)]
 pub async fn chat_handler_v1(
     State(state): State<AppState>,
     _auth_user: AuthUser,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<ChatRequest>,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, ChatHandlerError> {
     let chat_id: Uuid = match req.chat_id {
@@ -251,10 +255,11 @@ pub struct ClientToolCallRequest {
     pub value: Value,
 }
 
+#[authorized(CanView)]
 pub async fn client_tool_call_response_v1(
     State(state): State<AppState>,
     _auth_user: AuthUser,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<ClientToolCallRequest>,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, ChatHandlerError> {
     let chat_id = req.chat_id;
@@ -394,10 +399,11 @@ pub struct MessageItem {
     pub created_at: String,
 }
 
+#[authorized(CanView)]
 pub async fn get_chat_messages(
     State(state): State<AppState>,
     Path(chat_id): Path<String>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<MessagesResponse>, StatusCode> {
     let chat_id = Uuid::parse_str(&chat_id).map_err(|_| StatusCode::BAD_REQUEST)?;
 
