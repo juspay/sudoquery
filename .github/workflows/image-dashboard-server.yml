@@ -26,7 +26,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/build-push-image
+      - uses: $/.github/actions/build-push-image
         with:
           image: dashboard-server
           platform: ${{ matrix.platform }}
@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/merge-image
+      - uses: $/.github/actions/merge-image
         with:
           image: dashboard-server
           github-token: ${{ secrets.GITHUB_TOKEN }}

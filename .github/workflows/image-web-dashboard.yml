@@ -31,7 +31,7 @@ jobs:
       # fall back to the defaults in web/dashboard/src/config/api.ts. A
       # container's own VITE_* environment variables override these at start
       # (see web/dashboard/env-config.sh).
-      - uses: ./.github/actions/build-push-image
+      - uses: $/.github/actions/build-push-image
         with:
           image: web-dashboard
           platform: ${{ matrix.platform }}
@@ -66,7 +66,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/merge-image
+      - uses: $/.github/actions/merge-image
         with:
           image: web-dashboard
           github-token: ${{ secrets.GITHUB_TOKEN }}
