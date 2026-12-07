@@ -12,9 +12,9 @@
 -- Column mapping (wire -> fact tables):
 --   id -> event_id, name -> event_name, occured_at -> event_timestamp,
 --   actor_id -> actor_id, org_id/workspace_id/session_id/anon_id/source/
---   correlation_id/trace_id/authenticated/properties/arrived_at -> same names,
---   country/timezone/ip_address <- system_properties.geo.country /
---   system_properties.timezone / system_properties.ip_address
+--   correlation_id/trace_id/authenticated/properties/system_properties/
+--   arrived_at -> same names. system_properties is an open JSON column like
+--   properties, e.g. system_properties.geo.country.:String.
 --
 -- Placeholders, filled in by dashboard-server:
 --   {database}        workspace slug, also the database name
@@ -33,7 +33,7 @@
 CREATE DATABASE IF NOT EXISTS `{database}`;
 
 -- Fact table, event-name-centric sort.
-CREATE TABLE IF NOT EXISTS `{database}`.events_v2
+CREATE TABLE IF NOT EXISTS `{database}`.events
 (
     `workspace_id`      LowCardinality(String),
     `org_id`          LowCardinality(String)     DEFAULT '',
@@ -49,9 +49,7 @@ CREATE TABLE IF NOT EXISTS `{database}`.events_v2
     `trace_id`        String                     DEFAULT '',
     `authenticated`   Nullable(Bool)             DEFAULT NULL,
     `properties`      JSON,
-    `country`         LowCardinality(Nullable(FixedString(2))) DEFAULT NULL,
-    `timezone`        LowCardinality(Nullable(String)) DEFAULT NULL,
-    `ip_address`      Nullable(String)           DEFAULT NULL,
+    `system_properties` JSON,
     `inserted_at`     DateTime                   DEFAULT now(),
     `updated_at`      DateTime                   DEFAULT now(),
     `is_deleted`      UInt8                      DEFAULT 0
@@ -62,7 +60,7 @@ ORDER BY (workspace_id, event_name, event_timestamp, event_id)
 SETTINGS index_granularity = 8192;
 
 -- Fact table, actor-centric sort (same columns, differs only in ORDER BY).
-CREATE TABLE IF NOT EXISTS `{database}`.user_events_v2
+CREATE TABLE IF NOT EXISTS `{database}`.user_events
 (
     `workspace_id`      LowCardinality(String),
     `org_id`          LowCardinality(String)     DEFAULT '',
@@ -78,9 +76,7 @@ CREATE TABLE IF NOT EXISTS `{database}`.user_events_v2
     `trace_id`        String                     DEFAULT '',
     `authenticated`   Nullable(Bool)             DEFAULT NULL,
     `properties`      JSON,
-    `country`         LowCardinality(Nullable(FixedString(2))) DEFAULT NULL,
-    `timezone`        LowCardinality(Nullable(String)) DEFAULT NULL,
-    `ip_address`      Nullable(String)           DEFAULT NULL,
+    `system_properties` JSON,
     `inserted_at`     DateTime                   DEFAULT now(),
     `updated_at`      DateTime                   DEFAULT now(),
     `is_deleted`      UInt8                      DEFAULT 0
@@ -91,7 +87,7 @@ ORDER BY (workspace_id, actor_id, event_timestamp, event_id)
 SETTINGS index_granularity = 8192;
 
 -- Property catalog: every (event, property, type) the workspace has sent,
--- derived from events_v2 by event_schema_catalog_from_events_mv. `type` is
+-- derived from events by event_schema_catalog_mv. `type` is
 -- the ClickHouse type of the stored JSON path (String, Int64, Float64, ...),
 -- the type `properties.<path>.:<Type>` reads, so a path stored with several
 -- types has one row per type.
@@ -110,7 +106,7 @@ ORDER BY (workspace_id, event_name, property, type);
 -- (JSONEachRow maps by name). envelop_version is read but not stored.
 -- chrono serializes DateTime<Utc> as RFC3339, which best_effort parses, and
 -- unknown fields are skipped so new CanonicalEvent fields never break ingestion.
-CREATE TABLE IF NOT EXISTS `{database}`.events_kafka
+CREATE TABLE IF NOT EXISTS `{database}`.kafka_events
 (
     `envelop_version`   LowCardinality(String),
     `id`                UUID,
@@ -141,8 +137,8 @@ SETTINGS
 
 -- The WHERE clauses keep another workspace's events out even if one reaches
 -- this topic.
-CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.events_v2_mv
-TO `{database}`.events_v2
+CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.events_mv
+TO `{database}`.events
 AS
 SELECT
     id                    AS event_id,
@@ -159,17 +155,13 @@ SELECT
     trace_id,
     authenticated,
     properties,
-    if(length(system_properties.geo.country.:String) = 2,
-       substring(system_properties.geo.country.:String, 1, 2),
-       NULL)               AS country,
-    system_properties.timezone.:String      AS timezone,
-    system_properties.ip_address.:String    AS ip_address,
+    system_properties,
     now()                 AS inserted_at
-FROM `{database}`.events_kafka
+FROM `{database}`.kafka_events
 WHERE workspace_id = '{workspace_id}';
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.user_events_v2_mv
-TO `{database}`.user_events_v2
+CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.user_events_mv
+TO `{database}`.user_events
 AS
 SELECT
     id                    AS event_id,
@@ -186,16 +178,12 @@ SELECT
     trace_id,
     authenticated,
     properties,
-    if(length(system_properties.geo.country.:String) = 2,
-       substring(system_properties.geo.country.:String, 1, 2),
-       NULL)               AS country,
-    system_properties.timezone.:String      AS timezone,
-    system_properties.ip_address.:String    AS ip_address,
+    system_properties,
     now()                 AS inserted_at
-FROM `{database}`.events_kafka
+FROM `{database}`.kafka_events
 WHERE workspace_id = '{workspace_id}';
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.event_schema_catalog_from_events_mv
+CREATE MATERIALIZED VIEW IF NOT EXISTS `{database}`.event_schema_catalog_mv
 TO `{database}`.event_schema_catalog
 AS
 SELECT
@@ -203,7 +191,7 @@ SELECT
     event_name,
     property,
     type
-FROM `{database}`.events_v2
+FROM `{database}`.events
 ARRAY JOIN
     mapKeys(JSONAllPathsWithTypes(properties))   AS property,
     mapValues(JSONAllPathsWithTypes(properties)) AS type

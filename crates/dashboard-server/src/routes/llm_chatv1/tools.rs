@@ -362,7 +362,7 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
     let schema = json!({
         "tables": [
             {
-                "name": "user_events_v2",
+                "name": "user_events",
                 "description": "Optimised table for user behavior analytics and run time session creations, cohorts creation",
                 "columns": [
                     { "name": "workspace_id", "type": "LowCardinality(String)" },
@@ -379,19 +379,17 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "trace_id", "type": "String" },
                     { "name": "authenticated", "type": "Nullable(Bool)" },
                     { "name": "properties", "type": "JSON" },
-                    { "name": "country", "type": "LowCardinality(Nullable(FixedString(2)))" },
-                    { "name": "timezone", "type": "LowCardinality(Nullable(String))" },
-                    { "name": "ip_address", "type": "Nullable(String)" },
+                    { "name": "system_properties", "type": "JSON" },
                     { "name": "inserted_at", "type": "DateTime" },
                     { "name": "updated_at", "type": "DateTime" },
                     { "name": "is_deleted", "type": "UInt8" }
                 ],
                 "orderBy": ["workspace_id", "actor_id", "event_timestamp", "event_id"],
                 "partitionBy": "toYYYYMM(event_timestamp)",
-                "notes": "The acting user is actor_id. Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. Legacy v1 columns (user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
+                "notes": "The acting user is actor_id. Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. Legacy v1 columns (user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
             },
             {
-                "name": "events_v2",
+                "name": "events",
                 "description": "Optimised for event analytics. Use this table for event-related queries (event names, event properties, event counts) as event_name is in the sort key.",
                 "columns": [
                     { "name": "workspace_id", "type": "LowCardinality(String)" },
@@ -408,16 +406,14 @@ pub fn get_database_schema_value(table_name: Option<&str>) -> serde_json::Value 
                     { "name": "trace_id", "type": "String" },
                     { "name": "authenticated", "type": "Nullable(Bool)" },
                     { "name": "properties", "type": "JSON" },
-                    { "name": "country", "type": "LowCardinality(Nullable(FixedString(2)))" },
-                    { "name": "timezone", "type": "LowCardinality(Nullable(String))" },
-                    { "name": "ip_address", "type": "Nullable(String)" },
+                    { "name": "system_properties", "type": "JSON" },
                     { "name": "inserted_at", "type": "DateTime" },
                     { "name": "updated_at", "type": "DateTime" },
                     { "name": "is_deleted", "type": "UInt8" }
                 ],
                 "orderBy": ["workspace_id", "event_name", "event_timestamp", "event_id"],
                 "partitionBy": "toYYYYMM(event_timestamp)",
-                "notes": "Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. Legacy v1 columns (user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
+                "notes": "Property values are read from the JSON column, e.g. toString(properties.foo) or properties.foo.:String for strings and properties.foo::Float64 for numerics. system_properties is a JSON column of collector-provided context read the same way, e.g. system_properties.geo.country.:String (ISO country code), system_properties.timezone.:String, system_properties.ip_address.:String. Legacy v1 columns (user_id, event_date, event_hour, device_type, platform, browser, city, user_agent, version) no longer exist."
             },
             {
                 "name": "event_schema_catalog",

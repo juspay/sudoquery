@@ -33,15 +33,15 @@ const WORKSPACE_PASSWORD: &str = "e2e-workspace-password";
 /// Every object `ckh/workspace.sql` creates in a workspace's database.
 const WORKSPACE_OBJECTS: [&str; 7] = [
     "event_schema_catalog",
-    "event_schema_catalog_from_events_mv",
-    "events_kafka",
-    "events_v2",
-    "events_v2_mv",
-    "user_events_v2",
-    "user_events_v2_mv",
+    "event_schema_catalog_mv",
+    "events",
+    "events_mv",
+    "kafka_events",
+    "user_events",
+    "user_events_mv",
 ];
 /// The tables a workspace's ClickHouse user may read.
-const WORKSPACE_TABLES: [&str; 3] = ["event_schema_catalog", "events_v2", "user_events_v2"];
+const WORKSPACE_TABLES: [&str; 3] = ["event_schema_catalog", "events", "user_events"];
 /// How long an event may take from the workspace topic to its tables.
 const INGEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Token both servers require on the admin API.
@@ -1027,7 +1027,7 @@ async fn workspace_queries_target_the_workspace_database(ctx: &Ctx) -> anyhow::R
                 "/query",
                 Some(&token),
                 &headers,
-                json!({ "query": format!("SELECT count() FROM `{other_workspace}`.events_v2") }),
+                json!({ "query": format!("SELECT count() FROM `{other_workspace}`.events") }),
             )
             .await?;
         expect_status(&response, 200)?;
@@ -1048,7 +1048,7 @@ async fn workspace_queries_target_the_workspace_database(ctx: &Ctx) -> anyhow::R
             "/query",
             Some(&outsider),
             &[("X-Organization-Id", &org_id), ("X-Workspace-Id", &shop)],
-            json!({ "query": "SELECT count() FROM events_v2" }),
+            json!({ "query": "SELECT count() FROM events" }),
         )
         .await?;
     expect_status(&response, 403)
@@ -1108,13 +1108,13 @@ async fn expect_workspace_database(
         .clickhouse
         .query(&format!(
             "SELECT engine_full FROM system.tables \
-             WHERE database = {} AND name = 'events_kafka' FORMAT TSVRaw",
+             WHERE database = {} AND name = 'kafka_events' FORMAT TSVRaw",
             quote(workspace_id)
         ))
         .await?;
     ensure!(
         kafka.contains(&format!("kafka_topic_list = '{topic}'")),
-        "events_kafka does not read {topic}: {kafka}"
+        "kafka_events does not read {topic}: {kafka}"
     );
 
     let grants = ctx
@@ -1158,10 +1158,10 @@ async fn expect_events_reach_workspace(
     wait_for_events(ctx, token, org_id, workspace_id, &[&event_id]).await?;
 
     let query = |sql| workspace_query(ctx, token, org_id, workspace_id, sql);
-    let users = query("SELECT count() AS n FROM user_events_v2").await?;
+    let users = query("SELECT count() AS n FROM user_events").await?;
     ensure!(
         users[0]["n"].to_string().trim_matches('"') == "1",
-        "event missing from user_events_v2: {users}"
+        "event missing from user_events: {users}"
     );
     let catalog = query("SELECT property, type FROM event_schema_catalog").await?;
     ensure!(
@@ -1199,7 +1199,7 @@ async fn produce_event(
     Ok(event_id)
 }
 
-/// Waits until the workspace's `events_v2`, read through the server, holds
+/// Waits until the workspace's `events`, read through the server, holds
 /// exactly the events `ids`.
 async fn wait_for_events(
     ctx: &Ctx,
@@ -1216,7 +1216,7 @@ async fn wait_for_events(
             token,
             org_id,
             workspace_id,
-            "SELECT toString(event_id) AS id FROM events_v2 ORDER BY id",
+            "SELECT toString(event_id) AS id FROM events ORDER BY id",
         )
         .await?;
         let mut sorted = expected.clone();
@@ -1226,7 +1226,7 @@ async fn wait_for_events(
         }
         ensure!(
             tokio::time::Instant::now() < deadline,
-            "{workspace_id} events_v2 did not become {ids:?} within {INGEST_TIMEOUT:?}: {rows}"
+            "{workspace_id} events did not become {ids:?} within {INGEST_TIMEOUT:?}: {rows}"
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -1277,7 +1277,7 @@ async fn expect_workspace_user_isolated(ctx: &Ctx, workspace_id: &str) -> anyhow
         for (label, sql) in [
             (
                 "its own Kafka table",
-                "SELECT * FROM events_kafka LIMIT 0".to_owned(),
+                "SELECT * FROM kafka_events LIMIT 0".to_owned(),
             ),
             ("another database", format!("SELECT * FROM `{other}`.t")),
         ] {

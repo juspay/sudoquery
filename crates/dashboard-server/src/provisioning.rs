@@ -31,7 +31,7 @@ use crate::opensearch::{self, OpenSearchError};
 const WORKSPACE_SQL: &str = include_str!("../../../ckh/workspace.sql");
 
 /// The tables in a workspace's database that its ClickHouse user may read.
-pub const WORKSPACE_TABLES: [&str; 3] = ["events_v2", "user_events_v2", "event_schema_catalog"];
+pub const WORKSPACE_TABLES: [&str; 3] = ["events", "user_events", "event_schema_catalog"];
 
 const ORG_ID_PLACEHOLDER: &str = "{org_id}";
 const WORKSPACE_ID_PLACEHOLDER: &str = "{workspace_id}";
@@ -465,7 +465,10 @@ fn workspace_statements(
     topic: &str,
 ) -> Vec<String> {
     let database = workspace.as_ref();
-    let consumer_group = format!("clickhouse.{topic}");
+    // Named after the Kafka table, so a renamed table starts a fresh group
+    // and reads the topic from the beginning instead of the old table's
+    // committed offsets.
+    let consumer_group = format!("clickhouse.{topic}.kafka_events");
     // Slugs and topics are restricted to characters that are safe inside
     // backticks and quotes; the broker list comes from configuration, so it
     // is escaped.
@@ -581,7 +584,7 @@ mod tests {
             kafka.contains("kafka_topic_list           = 'events.acme-k3x9qa.web-shop-9x2k1a'")
         );
         assert!(kafka.contains(
-            "kafka_group_name           = 'clickhouse.events.acme-k3x9qa.web-shop-9x2k1a'"
+            "kafka_group_name           = 'clickhouse.events.acme-k3x9qa.web-shop-9x2k1a.kafka_events'"
         ));
         assert!(kafka.contains("kafka_broker_list          = 'redpanda:9092'"));
         assert!(

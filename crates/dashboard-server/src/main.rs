@@ -90,7 +90,7 @@ async fn get_events_today_count(
 ) -> impl IntoResponse {
     let timezone = workspace.timezone.as_deref().unwrap_or("Asia/Kolkata");
     let query = format!(
-        "SELECT count() as count FROM events_v2 WHERE toDate(event_timestamp, '{}') = toDate(now('{}'))",
+        "SELECT count() as count FROM events WHERE toDate(event_timestamp, '{}') = toDate(now('{}'))",
         timezone, timezone
     );
     match clickhouse::execute_workspace_query(
@@ -120,7 +120,7 @@ async fn get_events(
     State(s): State<AppState>,
     WorkspaceAccess { workspace, .. }: WorkspaceAccess,
 ) -> impl IntoResponse {
-    let query = "SELECT event_name FROM events_v2 GROUP BY event_name";
+    let query = "SELECT event_name FROM events GROUP BY event_name";
     match clickhouse::execute_workspace_query(
         &s.clickhouse_url,
         &workspace.id,
@@ -162,7 +162,7 @@ async fn get_event_props(
         FROM \
         ( \
             SELECT * \
-            FROM events_v2 \
+            FROM events \
             WHERE event_name = '{}' \
         ) \
         ARRAY JOIN JSONAllPaths(properties) AS key",
