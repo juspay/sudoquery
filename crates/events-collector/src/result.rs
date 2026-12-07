@@ -5,7 +5,7 @@ pub enum AppError {
     #[error("Disk I/O error occurred")]
     Io(#[from] std::io::Error),
 
-    #[error("JSON parsing error occured")]
+    #[error("JSON parsing error occurred")]
     Json(#[from] serde_json::Error),
 
     #[error("Kafka error occurred")]

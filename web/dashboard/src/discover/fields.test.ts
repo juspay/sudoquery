@@ -5,7 +5,7 @@ import { topValues } from './topValues';
 const event = {
   id: '1',
   name: 'checkout_viewed',
-  occured_at: '2026-09-01T10:00:00Z',
+  occurred_at: '2026-09-01T10:00:00Z',
   authenticated: true,
   properties: { plan: 'pro', cart: { coupon: 'WELCOME', items: [1, 2] }, empty: {} },
   system_properties: { geo: { country: 'IN' } },
@@ -16,7 +16,7 @@ describe('flattenEvent', () => {
     expect(flattenEvent(event)).toEqual({
       id: '1',
       name: 'checkout_viewed',
-      occured_at: '2026-09-01T10:00:00Z',
+      occurred_at: '2026-09-01T10:00:00Z',
       authenticated: true,
       'properties.plan': 'pro',
       'properties.cart.coupon': 'WELCOME',
@@ -73,7 +73,7 @@ describe('toIndexPattern', () => {
       .fields.filter((field) => field.type === 'date')
       .map((field) => field.name);
 
-    expect(dates).toEqual(['occured_at', 'arrived_at', '@timestamp']);
+    expect(dates).toEqual(['occurred_at', 'arrived_at', '@timestamp']);
   });
 });
 

@@ -761,7 +761,7 @@ async fn properties_can_change_shape_without_rejections() {
     let fields = &mapping["mappings"]["properties"];
     assert_eq!(fields["properties"]["type"], "flat_object");
     assert_eq!(fields["org_id"]["type"], "keyword");
-    assert_eq!(fields["occured_at"]["type"], "date");
+    assert_eq!(fields["occurred_at"]["type"], "date");
 
     let premium = json!({ "term": { "properties.plan": "premium" } });
     assert_eq!(stack.search_hits(&index, premium).await, 20);
@@ -820,12 +820,12 @@ async fn events_are_timed_by_when_they_happened() {
         ),
     ];
     let mut records = Vec::new();
-    for (name, occured_at, arrived_at) in events {
+    for (name, occurred_at, arrived_at) in events {
         let event = CanonicalEvent::builder()
             .name(name.into())
             .org_id("merchant-a".into())
             .anon_id("anon-1".into())
-            .occured_at(at(occured_at))
+            .occurred_at(at(occurred_at))
             .arrived_at(Some(at(arrived_at)))
             .build();
         records.push(("anon-1".to_owned(), serde_json::to_vec(&event).unwrap()));

@@ -101,7 +101,7 @@ The target comes from the CAC key `opensearch.index`, resolved for each event's 
 
 ### Event time
 
-The event's time in OpenSearch is `occured_at`, set by the client. `index-template.json` maps `@timestamp` as an alias for it, so tools that default to `@timestamp` sort and filter by when things happened. `arrived_at`, the collector's clock, is kept for freshness and ingestion lag. `occured_at` is always present, so it's also the field to use if indexes later become data streams.
+The event's time in OpenSearch is `occurred_at`, set by the client. `index-template.json` maps `@timestamp` as an alias for it, so tools that default to `@timestamp` sort and filter by when things happened. `arrived_at`, the collector's clock, is kept for freshness and ingestion lag. `occurred_at` is always present, so it's also the field to use if indexes later become data streams.
 
 ## Errors
 
@@ -175,7 +175,7 @@ See [README.md](README.md#configuration). Settings come from a CAC (Superpositio
 | Mapping conflicts and an undecodable record | Good documents indexed; bad ones in the DLQ with correct headers and original bytes; offsets advance |
 | OpenSearch paused, more events produced, then unpaused | Every event indexed; committed offsets equal end offsets |
 | `properties` changing shape (number, string, object, new keys) under `index-template.json` | Every event indexed, none rejected; `properties` is a `flat_object`; exact and nested property searches work |
-| Events sent in a different order from when they happened | Sorting and range queries on `@timestamp` follow `occured_at` |
+| Events sent in a different order from when they happened | Sorting and range queries on `@timestamp` follow `occurred_at` |
 | Events from three orgs with `opensearch.index = "…-{org_id}"`, and a CAC override giving one org a dedicated index | Each valid org's index holds exactly its events; the overridden org is only in its dedicated index; the org with uppercase letters goes to the DLQ as `invalid_org` |
 
 ## Deferred

@@ -141,7 +141,7 @@ def make_events(count, bad_ratio, orgs, workspaces, rng):
             "org_id": BAD_ORG if bad else rng.choice(orgs),
             "workspace_id": rng.choice(workspaces),
             "anon_id": anon,
-            "occured_at": (start + timedelta(milliseconds=i)).isoformat().replace("+00:00", "Z"),
+            "occurred_at": (start + timedelta(milliseconds=i)).isoformat().replace("+00:00", "Z"),
             # Properties change shape between events on purpose.
             "properties": rng.choice([{"amount": i}, {"amount": f"{i} INR"}, {"cart": {"items": i % 7}}, {}]),
         }

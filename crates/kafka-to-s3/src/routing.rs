@@ -28,7 +28,7 @@ pub enum QuarantineReason {
     InvalidJson,
     /// `org_id` is missing or empty.
     MissingOrgId,
-    /// Neither `arrived_at` nor `occured_at` is present and parseable (D6).
+    /// Neither `arrived_at` nor `occurred_at` is present and parseable (D6).
     MissingTimestamp,
 }
 
@@ -57,11 +57,11 @@ pub fn classify(payload: &[u8]) -> Classification {
         );
         return Classification::Quarantined(QuarantineReason::MissingOrgId);
     };
-    let Some(bucket) = hour_bucket(raw.arrived_at.as_deref(), raw.occured_at.as_deref()) else {
+    let Some(bucket) = hour_bucket(raw.arrived_at.as_deref(), raw.occurred_at.as_deref()) else {
         tracing::error!(
             org,
             bytes = payload.len(),
-            "quarantining payload: no parseable arrived_at or occured_at"
+            "quarantining payload: no parseable arrived_at or occurred_at"
         );
         return Classification::Quarantined(QuarantineReason::MissingTimestamp);
     };
@@ -86,20 +86,20 @@ pub fn classify(payload: &[u8]) -> Classification {
 #[derive(Deserialize)]
 struct RawRoutingMeta {
     arrived_at: Option<String>,
-    occured_at: Option<String>,
+    occurred_at: Option<String>,
     org_id: Option<String>,
     workspace_id: Option<String>,
 }
 
-/// Resolve the hour-bucket timestamp: `arrived_at` UTC, else `occured_at` with a
+/// Resolve the hour-bucket timestamp: `arrived_at` UTC, else `occurred_at` with a
 /// warning; `None` when neither is usable (D6).
-fn hour_bucket(arrived_at: Option<&str>, occured_at: Option<&str>) -> Option<DateTime<Utc>> {
+fn hour_bucket(arrived_at: Option<&str>, occurred_at: Option<&str>) -> Option<DateTime<Utc>> {
     if let Some(arrived) = parse_timestamp(arrived_at) {
         return Some(arrived);
     }
-    let fallback = parse_timestamp(occured_at);
+    let fallback = parse_timestamp(occurred_at);
     if fallback.is_some() {
-        tracing::warn!("arrived_at absent or unparseable; bucketing by occured_at");
+        tracing::warn!("arrived_at absent or unparseable; bucketing by occurred_at");
     }
     fallback
 }
@@ -132,7 +132,7 @@ mod tests {
     fn valid_event_routes_by_arrived_at() {
         let classification = classify_str(
             r#"{"id":"e1","org_id":"org-1","workspace_id":"workspace-9",
-                "occured_at":"garbage-timestamp","arrived_at":"2026-09-24T03:35:00Z"}"#,
+                "occurred_at":"garbage-timestamp","arrived_at":"2026-09-24T03:35:00Z"}"#,
         );
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn arrived_at_offset_is_converted_to_utc() {
         let classification = classify_str(
-            r#"{"org_id":"o","occured_at":"2026-09-24T10:00:00Z","arrived_at":"2026-09-24T09:05:00+05:30"}"#,
+            r#"{"org_id":"o","occurred_at":"2026-09-24T10:00:00Z","arrived_at":"2026-09-24T09:05:00+05:30"}"#,
         );
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");
@@ -156,8 +156,8 @@ mod tests {
     }
 
     #[test]
-    fn absent_arrived_at_falls_back_to_occured_at() {
-        let classification = classify_str(r#"{"org_id":"o","occured_at":"2026-01-02T23:59:59Z"}"#);
+    fn absent_arrived_at_falls_back_to_occurred_at() {
+        let classification = classify_str(r#"{"org_id":"o","occurred_at":"2026-01-02T23:59:59Z"}"#);
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");
         };
@@ -166,9 +166,9 @@ mod tests {
     }
 
     #[test]
-    fn unparseable_arrived_at_falls_back_to_occured_at() {
+    fn unparseable_arrived_at_falls_back_to_occurred_at() {
         let classification = classify_str(
-            r#"{"org_id":"o","occured_at":"2026-01-02T23:59:59Z","arrived_at":"nope"}"#,
+            r#"{"org_id":"o","occurred_at":"2026-01-02T23:59:59Z","arrived_at":"nope"}"#,
         );
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn missing_workspace_id_defaults() {
-        let classification = classify_str(r#"{"org_id":"o","occured_at":"2026-01-02T23:59:59Z"}"#);
+        let classification = classify_str(r#"{"org_id":"o","occurred_at":"2026-01-02T23:59:59Z"}"#);
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");
         };
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn missing_org_id_quarantines() {
-        let classification = classify_str(r#"{"occured_at":"2026-01-02T23:59:59Z"}"#);
+        let classification = classify_str(r#"{"occurred_at":"2026-01-02T23:59:59Z"}"#);
         assert_eq!(
             classification,
             Classification::Quarantined(QuarantineReason::MissingOrgId)
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn empty_org_id_quarantines() {
-        let classification = classify_str(r#"{"org_id":"","occured_at":"2026-01-02T23:59:59Z"}"#);
+        let classification = classify_str(r#"{"org_id":"","occurred_at":"2026-01-02T23:59:59Z"}"#);
         assert_eq!(
             classification,
             Classification::Quarantined(QuarantineReason::MissingOrgId)
@@ -223,8 +223,8 @@ mod tests {
     fn missing_or_unparseable_timestamps_quarantine() {
         for payload in [
             r#"{"org_id":"o"}"#,
-            r#"{"org_id":"o","occured_at":"garbage"}"#,
-            r#"{"org_id":"o","arrived_at":"garbage","occured_at":"also-garbage"}"#,
+            r#"{"org_id":"o","occurred_at":"garbage"}"#,
+            r#"{"org_id":"o","arrived_at":"garbage","occurred_at":"also-garbage"}"#,
         ] {
             assert_eq!(
                 classify_str(payload),
@@ -239,7 +239,7 @@ mod tests {
         let classification = classify_str(
             r#"{"envelop_version":"1.0","id":"x","name":"n","anon_id":"a",
                 "future_field":{"nested":[1,2,3]},"org_id":"o","workspace_id":"p",
-                "occured_at":"2026-03-04T05:06:07Z","arrived_at":"2026-03-04T05:06:08Z"}"#,
+                "occurred_at":"2026-03-04T05:06:07Z","arrived_at":"2026-03-04T05:06:08Z"}"#,
         );
         let Classification::Routed(key) = classification else {
             panic!("expected routed, got {classification:?}");

@@ -42,7 +42,7 @@ export type SystemProperties = {
  * Event structure accepted by the collector.
  *
  * Field names intentionally match the Rust collector schema, including
- * `envelop_version` and `occured_at`.
+ * `envelop_version` and `occurred_at`.
  */
 export type Event = {
   envelop_version: EnvelopVersion;
@@ -54,7 +54,7 @@ export type Event = {
   anon_id: string;
   actor_id: string | null;
   source: string | null;
-  occured_at: string;
+  occurred_at: string;
   properties: JSONSerializable | null;
   correlation_id: string | null;
   trace_id: string | null;

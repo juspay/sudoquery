@@ -96,7 +96,7 @@ describe('operatorSuggestions', () => {
       '>=',
       ': *',
     ]);
-    expect(labels(operatorSuggestions(at('occured_at'), fields))).toContain('>=');
+    expect(labels(operatorSuggestions(at('occurred_at'), fields))).toContain('>=');
   });
 
   it('offers nothing until the field name is complete', () => {
@@ -118,7 +118,7 @@ describe('conjunctionSuggestions', () => {
   it('offers nothing mid-word, or where a value is still missing', () => {
     expect(conjunctionSuggestions(at('name:checkout'))).toEqual([]);
     expect(conjunctionSuggestions(at('name : '))).toEqual([]);
-    expect(conjunctionSuggestions(at('occured_at > '))).toEqual([]);
+    expect(conjunctionSuggestions(at('occurred_at > '))).toEqual([]);
     expect(conjunctionSuggestions(at(''))).toEqual([]);
   });
 });

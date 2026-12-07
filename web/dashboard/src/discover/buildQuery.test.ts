@@ -6,7 +6,7 @@ import type { FilterPill, QueryLanguage } from './types';
 const range = { from: new Date('2026-09-01T10:00:00Z'), to: new Date('2026-09-01T11:00:00Z') };
 const timeFilter = {
   range: {
-    occured_at: {
+    occurred_at: {
       gte: '2026-09-01T10:00:00.000Z',
       lte: '2026-09-01T11:00:00.000Z',
       format: 'strict_date_optional_time',
@@ -79,11 +79,11 @@ describe('buildQuery', () => {
   });
 
   it('treats the event time as a date, in the browser time zone', () => {
-    const { filter } = bool('occured_at >= "2026-09-01"');
+    const { filter } = bool('occurred_at >= "2026-09-01"');
 
     expect(filter[0]).toEqual({
       bool: {
-        should: [{ range: { occured_at: { gte: '2026-09-01', time_zone: timeZone } } }],
+        should: [{ range: { occurred_at: { gte: '2026-09-01', time_zone: timeZone } } }],
         minimum_should_match: 1,
       },
     });

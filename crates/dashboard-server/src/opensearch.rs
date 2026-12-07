@@ -24,7 +24,7 @@ pub use query::SortOrder;
 /// Longest piece of OpenSearch output kept in an error.
 const MAX_ERROR_TEXT: usize = 512;
 
-/// Sort key of an event: `[occured_at, id]`.
+/// Sort key of an event: `[occurred_at, id]`.
 const EVENT_KEY_LEN: usize = 2;
 
 /// What a workspace may read: the events of its organization (`org_id`) that
@@ -57,7 +57,7 @@ pub enum RequestError {
     #[error("`query` filters on an `org_id` this workspace cannot read")]
     WrongOrg,
 
-    #[error("`query` must include a `range` on `occured_at` with a lower and an upper bound")]
+    #[error("`query` must include a `range` on `occurred_at` with a lower and an upper bound")]
     MissingTimeRange,
 
     #[error("invalid `cursor`")]
@@ -738,7 +738,7 @@ mod tests {
             "envelop_version": "1.0",
             "id": format!("00000000-0000-4000-8000-{n:012}"),
             "name": "checkout_viewed",
-            "occured_at": format!("2026-09-29T09:50:{n:02}Z"),
+            "occurred_at": format!("2026-09-29T09:50:{n:02}Z"),
             "org_id": ORG,
             "workspace_id": workspace,
             "session_id": "session-1",
@@ -883,7 +883,7 @@ mod tests {
             body["query"]["bool"]["filter"][2],
             json!({ "term": { "session_id": "session-1" } })
         );
-        assert_eq!(body["sort"][0]["occured_at"]["order"], "asc");
+        assert_eq!(body["sort"][0]["occurred_at"]["order"], "asc");
     }
 
     #[tokio::test]
@@ -988,7 +988,7 @@ mod tests {
         // Nothing is mounted, so every call gets a 404.
         let server = MockServer::start().await;
         let bounded = request(Some(json!({
-            "range": { "occured_at": { "gte": "now-1d", "lte": "now" } }
+            "range": { "occurred_at": { "gte": "now-1d", "lte": "now" } }
         })));
 
         let events = search(&server, &request(None)).await;
@@ -1141,7 +1141,7 @@ mod tests {
         )
         .await;
         let first = QueryRequest {
-            query: Some(json!({ "range": { "occured_at": { "gte": "now-1d", "lte": "now" } } })),
+            query: Some(json!({ "range": { "occurred_at": { "gte": "now-1d", "lte": "now" } } })),
             cursor: None,
             page_size: Some(1),
             order: None,
@@ -1187,7 +1187,7 @@ mod tests {
     async fn an_event_cursor_is_not_a_session_cursor() {
         let server = MockServer::start().await;
         let request = QueryRequest {
-            query: Some(json!({ "range": { "occured_at": { "gte": "now-1d", "lte": "now" } } })),
+            query: Some(json!({ "range": { "occurred_at": { "gte": "now-1d", "lte": "now" } } })),
             cursor: Some(cursor::encode(&[json!(1), json!("id")])),
             page_size: None,
             order: None,
@@ -1486,7 +1486,7 @@ mod tests {
     }
 
     fn bounded_query() -> Value {
-        json!({ "range": { "occured_at": { "gte": "now-1d", "lte": "now" } } })
+        json!({ "range": { "occurred_at": { "gte": "now-1d", "lte": "now" } } })
     }
 
     async fn last_search_body(server: &MockServer) -> Value {
@@ -1507,7 +1507,7 @@ mod tests {
         search(&server, &oldest_first).await;
 
         let body = last_search_body(&server).await;
-        assert_eq!(body["sort"][0]["occured_at"]["order"], "asc");
+        assert_eq!(body["sort"][0]["occurred_at"]["order"], "asc");
     }
 
     #[tokio::test]
@@ -1816,7 +1816,7 @@ mod tests {
 
             let event = CanonicalEvent::builder()
                 .name(name.into())
-                .occured_at(Utc.with_ymd_and_hms(2026, 9, 1, 10, 0, second).unwrap())
+                .occurred_at(Utc.with_ymd_and_hms(2026, 9, 1, 10, 0, second).unwrap())
                 .org_id(org.into())
                 .workspace_id(workspace.into())
                 .session_id(session.map(Into::into))
@@ -1868,7 +1868,7 @@ mod tests {
 
         async fn sessions(&self, scope: &Scope, range: Value, page_size: usize) -> (Value, usize) {
             let mut request = QueryRequest {
-                query: Some(json!({ "range": { "occured_at": range } })),
+                query: Some(json!({ "range": { "occurred_at": range } })),
                 cursor: None,
                 page_size: Some(page_size),
                 order: None,
@@ -1939,7 +1939,7 @@ mod tests {
         // Search: every event of A exactly once, newest first, over 3 pages.
         let (events, pages) = live.events(&a, None, None, SortOrder::Desc, 3).await;
         let mut found = column(&events, "id");
-        let times = column(&events, "occured_at");
+        let times = column(&events, "occurred_at");
         assert_eq!(pages, 3);
         assert!(times.windows(2).all(|pair| pair[0] >= pair[1]), "{times:?}");
         assert!(events.iter().all(|event| event.get("org_id").is_none()));
@@ -2007,7 +2007,7 @@ mod tests {
         assert_eq!(pages, 2);
         assert!(column(&events, "id").iter().all(|id| a_ids.contains(id)));
         assert_eq!(
-            column(&events, "occured_at"),
+            column(&events, "occurred_at"),
             [
                 "2026-09-01T10:00:00Z",
                 "2026-09-01T10:00:01Z",
@@ -2044,7 +2044,7 @@ mod tests {
         );
 
         // Facets: exact counts over everything the query matches in A.
-        let in_minute = json!({ "range": { "occured_at": {
+        let in_minute = json!({ "range": { "occurred_at": {
             "gte": "2026-09-01T10:00:00Z", "lt": "2026-09-01T10:01:00Z",
         }}});
         let facet = |value: &str, count| FacetBucket {
@@ -2076,11 +2076,11 @@ mod tests {
 
         // Oldest first on request.
         let (events, _) = live.events(&a, None, None, SortOrder::Asc, 50).await;
-        let times = column(&events, "occured_at");
+        let times = column(&events, "occurred_at");
         assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
 
         // An invalid query is refused without revealing the org.
-        let bad_date = json!({ "range": { "occured_at": { "gte": "not-a-date" } } });
+        let bad_date = json!({ "range": { "occurred_at": { "gte": "not-a-date" } } });
         let error = live.client.count(&a, Some(&bad_date)).await.unwrap_err();
         let OpenSearchError::Request(RequestError::InvalidQuery(reason)) = error else {
             panic!("expected an invalid query, got {error:?}");

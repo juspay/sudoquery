@@ -22,7 +22,7 @@ SINK_CONFIG=crates/sink-opensearch/cac.toml LOG_FORMAT=pretty \
 ```
 
 Web UIs:
-- **OpenSearch Dashboards:** http://localhost:5601. Discover opens on the `events-*` index pattern, timed by `@timestamp` (`occured_at`), over the last 7 days. Widen the time range for older events.
+- **OpenSearch Dashboards:** http://localhost:5601. Discover opens on the `events-*` index pattern, timed by `@timestamp` (`occurred_at`), over the last 7 days. Widen the time range for older events.
 - **Redpanda Console:** http://localhost:8081, for topics, the DLQ and consumer groups.
 
 To see events flow end to end, run the collector alongside it (`KAFKA_BOOTSTRAP_SERVERS=localhost:19092 cargo run -p event-collector`), post the sample events from the root README, then:
@@ -112,11 +112,11 @@ _context_ = { org_id = "merchant-2" }
 - **What works:** exact match on a property, including nested ones (`properties.plan: premium`, `properties.cart.coupon: SAVE10`).
 - **What doesn't:** values compare as text, so numeric ranges (`amount >= 50`), sums, averages and grouping by a property's value don't work. Do those analyses from S3, which gets every event. If one property really needs numeric queries in OpenSearch, copy just that property into a typed field.
 
-**Event time is `occured_at`:** when the user did something, as reported by the client. `@timestamp` is an alias for it, so OpenSearch Dashboards and other tools that look for `@timestamp` sort and filter by when things happened, not when they arrived. For example, a phone that was offline for an hour still has its events placed where they happened. Choose `@timestamp` as the time field when creating an index pattern. `arrived_at`, the collector's clock, stays available for operational questions: what arrived recently, and ingestion lag (`arrived_at − occured_at`).
+**Event time is `occurred_at`:** when the user did something, as reported by the client. `@timestamp` is an alias for it, so OpenSearch Dashboards and other tools that look for `@timestamp` sort and filter by when things happened, not when they arrived. For example, a phone that was offline for an hour still has its events placed where they happened. Choose `@timestamp` as the time field when creating an index pattern. `arrived_at`, the collector's clock, stays available for operational questions: what arrived recently, and ingestion lag (`arrived_at − occurred_at`).
 
 Other field choices:
 - **Exact-match keywords:** `org_id`, `name`, `session_id` and the other IDs.
-- **Dates:** `occured_at` and `arrived_at`.
+- **Dates:** `occurred_at` and `arrived_at`.
 - **`system_properties.ip_address`:** an `ip` field that ignores malformed values, so a junk `x-forwarded-for` header can't get an event rejected.
 
 The sink doesn't install the template itself, since that needs cluster-level permissions. The local stack's `opensearch-init` service installs it on startup; other environments install it at deploy time, before the sink starts:
@@ -167,7 +167,7 @@ The end-to-end tests cover:
 - an OpenSearch outage (the test pauses the `opensearch` container)
 - per-org indexes with a CAC override
 - `properties` changing shape under the index template
-- events sent out of order being sorted by `occured_at`
+- events sent out of order being sorted by `occurred_at`
 
 Each test makes its own topics, index and consumer group; the template test installs its own copy of the template.
 

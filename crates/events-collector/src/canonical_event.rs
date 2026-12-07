@@ -73,7 +73,7 @@ fn from_collector_event_with_system_properties(
         anon_id,
         actor_id,
         source,
-        occured_at,
+        occurred_at,
         properties,
         correlation_id,
         trace_id,
@@ -87,7 +87,7 @@ fn from_collector_event_with_system_properties(
         .envelop_version(envelop_version)
         .id(id)
         .name(name)
-        .occured_at(occured_at)
+        .occurred_at(occurred_at)
         .arrived_at(None)
         .org_id(org_id)
         .workspace_id(workspace_id)
@@ -260,7 +260,7 @@ mod tests {
             anon_id: "anon-1".to_string(),
             actor_id: None,
             source: None,
-            occured_at: chrono::Utc::now(),
+            occurred_at: chrono::Utc::now(),
             properties: None,
             correlation_id: None,
             trace_id: None,

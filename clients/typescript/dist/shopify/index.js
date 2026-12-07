@@ -517,7 +517,7 @@ var ShopifySudoQueryPixel = (() => {
         anon_id: AnonymousId.getOrCreate(),
         actor_id: this.currentUser,
         source: Configuration.source,
-        occured_at: (/* @__PURE__ */ new Date()).toISOString(),
+        occurred_at: (/* @__PURE__ */ new Date()).toISOString(),
         properties: mergedProperties,
         correlation_id: null,
         trace_id: null,

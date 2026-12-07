@@ -481,7 +481,7 @@ fn event_for(org_id: &str, workspace_id: &str, name: &str) -> (String, Value) {
         "org_id": org_id,
         "workspace_id": workspace_id,
         "anon_id": format!("anon-{}", &id[..8]),
-        "occured_at": chrono::Utc::now().to_rfc3339(),
+        "occurred_at": chrono::Utc::now().to_rfc3339(),
         "properties": { "source": "xtask-e2e" },
     });
     (id, event)

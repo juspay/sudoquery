@@ -79,11 +79,11 @@ const GOLDEN_QUERIES: &[GoldenQuery] = &[
         description: "Count of events aggregated by day within a date range",
         use_case: "When user asks for daily event trends, event volume over time, or time-series event counts",
         query: r#"SELECT
-    toDate(event_timestamp) AS date,
+    toDate(occurred_at) AS date,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY date
 ORDER BY date"#,
         tags: &["events", "daily", "volume", "time-series", "trend"],
@@ -111,11 +111,11 @@ ORDER BY date"#,
         description: "Top events by count within a date range",
         use_case: "When user asks for event breakdown, what events are happening, or event popularity",
         query: r#"SELECT
-    event_name,
+    name AS event_name,
     count() AS count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY event_name
 ORDER BY count DESC
 LIMIT 20"#,
@@ -146,9 +146,9 @@ LIMIT 20"#,
         query: r#"SELECT
     toString(properties.platform) AS platform,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND platform != ''
 GROUP BY platform
 ORDER BY event_count DESC"#,
@@ -179,9 +179,9 @@ ORDER BY event_count DESC"#,
         query: r#"SELECT
     toString(properties.device_type) AS device_type,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND device_type != ''
 GROUP BY device_type
 ORDER BY event_count DESC"#,
@@ -212,9 +212,9 @@ ORDER BY event_count DESC"#,
         query: r#"SELECT
     toString(properties.browser) AS browser,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND browser != ''
 GROUP BY browser
 ORDER BY event_count DESC
@@ -244,11 +244,11 @@ LIMIT 10"#,
         description: "Event counts grouped by country",
         use_case: "When user asks about geographic distribution, country breakdown, or where users are located",
         query: r#"SELECT
-    country,
+    system_properties.geo.country.:String AS country,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND country IS NOT NULL
     AND country != ''
 GROUP BY country
@@ -274,11 +274,11 @@ LIMIT 20"#,
         description: "Event counts by hour of day",
         use_case: "When user asks about hourly patterns, time of day activity, or hourly distribution",
         query: r#"SELECT
-    toHour(event_timestamp) AS hour,
+    toHour(occurred_at) AS hour,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY hour
 ORDER BY hour"#,
         tags: &["hourly", "time", "pattern", "distribution"],
@@ -306,11 +306,11 @@ ORDER BY hour"#,
         description: "Event counts by week",
         use_case: "When user asks for weekly trends, weekly overview, or week-over-week comparison",
         query: r#"SELECT
-    toStartOfWeek(event_timestamp) AS week,
+    toStartOfWeek(occurred_at) AS week,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY week
 ORDER BY week"#,
         tags: &["weekly", "trend", "time-series"],
@@ -338,11 +338,11 @@ ORDER BY week"#,
         description: "Event counts by month",
         use_case: "When user asks for monthly trends, monthly overview, or month-over-month comparison",
         query: r#"SELECT
-    formatDateTime(event_timestamp, '%Y-%m') AS month,
+    formatDateTime(occurred_at, '%Y-%m') AS month,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
 GROUP BY month
 ORDER BY month"#,
         tags: &["monthly", "trend", "time-series"],
@@ -371,10 +371,10 @@ ORDER BY month"#,
         use_case: "When user asks about a specific event count, how many times an event occurred",
         query: r#"SELECT
     count() AS event_count
-FROM events_v2
-WHERE event_name = '{event_name}'
-    AND event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'"#,
+FROM events
+WHERE name = '{event_name}'
+    AND occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'"#,
         tags: &["specific-event", "count", "event-name"],
         chart_config: None,
     },
@@ -385,9 +385,9 @@ WHERE event_name = '{event_name}'
         use_case: "When user asks for unique users, distinct users, or how many users",
         query: r#"SELECT
     uniqExact(actor_id) AS unique_users
-FROM user_events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM user_events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND actor_id != ''"#,
         tags: &["users", "unique", "distinct", "count"],
         chart_config: None,
@@ -398,11 +398,11 @@ WHERE event_timestamp >= '{start_date}'
         description: "Daily count of unique active users",
         use_case: "When user asks for DAU, daily active users, or users per day",
         query: r#"SELECT
-    toDate(event_timestamp) AS date,
+    toDate(occurred_at) AS date,
     uniqExact(actor_id) AS unique_users
-FROM user_events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM user_events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND actor_id != ''
 GROUP BY date
 ORDER BY date"#,
@@ -444,12 +444,12 @@ WITH
         FROM (
             SELECT
                 windowFunnel(1800)(
-                    toDateTime(event_timestamp),
-                    event_name = 'product_view',
-                    event_name = 'add_to_cart',
-                    event_name = 'purchase'
+                    toDateTime(occurred_at),
+                    name = 'product_view',
+                    name = 'add_to_cart',
+                    name = 'purchase'
                 ) AS level
-            FROM user_events_v2
+            FROM user_events
             GROUP BY actor_id
         )
         WHERE level > 0
@@ -483,9 +483,9 @@ ORDER BY level ASC;
         query: r#"SELECT
     toString(properties.city) AS city,
     count() AS event_count
-FROM events_v2
-WHERE event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND city != ''
 GROUP BY city
 ORDER BY event_count DESC
@@ -509,8 +509,8 @@ LIMIT 20"#,
         name: "Available Event Names",
         description: "List of distinct event names in the database",
         use_case: "When user wants to know what events are available, event types, or event catalog",
-        query: r#"SELECT DISTINCT event_name
-FROM events_v2
+        query: r#"SELECT DISTINCT name AS event_name
+FROM events
 ORDER BY event_name
 LIMIT 100"#,
         tags: &["events", "catalog", "list", "available"],
@@ -524,10 +524,10 @@ LIMIT 100"#,
         query: r#"SELECT
     toString(properties.{property_name}) AS property_value,
     count() AS count
-FROM events_v2
-WHERE event_name = '{event_name}'
-    AND event_timestamp >= '{start_date}'
-    AND event_timestamp <= '{end_date}'
+FROM events
+WHERE name = '{event_name}'
+    AND occurred_at >= '{start_date}'
+    AND occurred_at <= '{end_date}'
     AND properties.{property_name} IS NOT NULL
 GROUP BY property_value
 ORDER BY count DESC
@@ -562,7 +562,7 @@ LIMIT 30"#,
         name: "Mean Reciprocal Rank",
         description: "Calculate reciprocal rank for a specific event",
         use_case: "When user asks about ranking, reciprocal rank, or position of an event in a ranking",
-        query: r#"SELECT avg(1.0 / properties.{property_name}::Float64) AS mrr FROM events_v2 WHERE event_name = '{event_name}' AND properties.{property_name} IS NOT NULL AND event_timestamp >= '{start_date}' AND event_timestamp <= '{end_date}'"#,
+        query: r#"SELECT avg(1.0 / properties.{property_name}::Float64) AS mrr FROM events WHERE name = '{event_name}' AND properties.{property_name} IS NOT NULL AND occurred_at >= '{start_date}' AND occurred_at <= '{end_date}'"#,
         tags: &["ranking", "reciprocal-rank"],
         chart_config: None,
     },
@@ -582,10 +582,10 @@ LIMIT 30"#,
     count() AS pair_count
 FROM (
     SELECT
-        (lead(event_timestamp) OVER w) - event_timestamp AS time_gap
-    FROM user_events_v2
-    WHERE event_name = '{event_name}' AND workspace_id = '{workspace_id}'
-    WINDOW w AS (PARTITION BY actor_id ORDER BY event_timestamp)
+        (lead(occurred_at) OVER w) - occurred_at AS time_gap
+    FROM user_events
+    WHERE name = '{event_name}' AND workspace_id = '{workspace_id}'
+    WINDOW w AS (PARTITION BY actor_id ORDER BY occurred_at)
 )
 WHERE time_gap IS NOT NULL
 GROUP BY gap_bucket
@@ -633,9 +633,9 @@ ORDER BY gap_bucket"#,
 FROM (
     SELECT
         editDistance(properties.{property_name}, lead(properties.{property_name}) OVER w) AS edit_dist
-    FROM user_events_v2
-    WHERE event_name = '{event_name}' AND workspace_id = '{workspace_id}'
-    WINDOW w AS (PARTITION BY actor_id ORDER BY event_timestamp)
+    FROM user_events
+    WHERE name = '{event_name}' AND workspace_id = '{workspace_id}'
+    WINDOW w AS (PARTITION BY actor_id ORDER BY occurred_at)
 )
 WHERE edit_dist IS NOT NULL
 GROUP BY similarity_bucket
@@ -683,8 +683,8 @@ ORDER BY similarity_bucket"#,
     count() AS event_count
 FROM (
     SELECT 1 / properties.{property_name} AS inv_position
-    FROM user_events_v2
-    WHERE event_name = '{event_name}' AND workspace_id = '{workspace_id}'
+    FROM user_events
+    WHERE name = '{event_name}' AND workspace_id = '{workspace_id}'
         AND properties.{property_name} IS NOT NULL
 )
 WHERE inv_position IS NOT NULL

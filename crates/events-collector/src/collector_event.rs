@@ -19,7 +19,7 @@ pub struct CollectorEvent {
     pub anon_id: String,
     pub actor_id: Option<String>,
     pub source: Option<String>,
-    pub occured_at: chrono::DateTime<chrono::Utc>,
+    pub occurred_at: chrono::DateTime<chrono::Utc>,
     pub properties: Option<serde_json::Value>,
 
     pub correlation_id: Option<String>,

@@ -16,7 +16,7 @@ fn event() -> String {
 
 fn event_for(org: &str, workspace: &str) -> String {
     format!(
-        r#"{{"envelop_version":"1.0","id":"{ID}","name":"payment_initiated","org_id":"{org}","workspace_id":"{workspace}","anon_id":"anon-42","occured_at":"2026-09-02T10:30:00Z","properties":{{"amount":100}}}}"#
+        r#"{{"envelop_version":"1.0","id":"{ID}","name":"payment_initiated","org_id":"{org}","workspace_id":"{workspace}","anon_id":"anon-42","occurred_at":"2026-09-02T10:30:00Z","properties":{{"amount":100}}}}"#
     )
 }
 
