@@ -1,7 +1,9 @@
 import { apiClient } from './apiClient';
 
 type AccessLevel =
+  | 'org_owner'
   | 'org_admin'
+  | 'org_writer'
   | 'org_user'
   | 'workspace_workspace_admin'
   | 'workspace_workspace_user';
@@ -18,7 +20,7 @@ interface OrgMember {
   user_id: string;
   email: string;
   username: string;
-  role: 'org_admin' | 'org_user';
+  role: 'org_owner' | 'org_admin' | 'org_writer' | 'org_user';
 }
 
 interface CreateOrganizationRequest {
@@ -31,7 +33,7 @@ interface UpdateOrganizationRequest {
 
 interface AddOrgMemberRequest {
   user_id: string;
-  role: 'org_admin' | 'org_user';
+  role: 'org_owner' | 'org_admin' | 'org_writer' | 'org_user';
 }
 
 export const organizationService = {
@@ -109,7 +111,7 @@ export const organizationService = {
   /**
    * Update member role
    */
-  async updateMemberRole(organizationId: string, userId: string, role: 'org_admin' | 'org_user'): Promise<void> {
+  async updateMemberRole(organizationId: string, userId: string, role: 'org_owner' | 'org_admin' | 'org_writer' | 'org_user'): Promise<void> {
     await apiClient.post(`/organization/members/${userId}/role`, { role }, {
       headers: { 'X-Organization-Id': organizationId },
     });

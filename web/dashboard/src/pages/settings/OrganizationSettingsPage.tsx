@@ -34,6 +34,7 @@ import { organizationService } from '../../services/organizationService';
 import { invitationService, type Invitation } from '../../services/invitationService';
 import type { RoleType } from '../../components/Settings/RoleBadge';
 import { trackEvent } from '../../utils/analytics';
+import { isAdminAccess } from '../../utils/access';
 
 export default function OrganizationSettingsPage() {
   const { currentOrganization, setCurrentOrganization, refreshOrganizations } = useOrganization();
@@ -57,7 +58,7 @@ export default function OrganizationSettingsPage() {
   // Delete confirmation dialog state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const isOrgAdmin = currentOrganization?.access_level?.includes('admin') ?? false;
+  const isOrgAdmin = isAdminAccess(currentOrganization?.access_level);
 
   // Track page view
   useEffect(() => {
@@ -166,9 +167,12 @@ export default function OrganizationSettingsPage() {
 
   const formatRole = (role: string): string => {
     const roleMap: Record<string, string> = {
+      org_owner: 'Organization Owner',
       org_admin: 'Organization Admin',
+      org_writer: 'Organization Writer',
       org_user: 'Organization Member',
       workspace_admin: 'Workspace Admin',
+      workspace_writer: 'Workspace Writer',
       workspace_user: 'Workspace Member',
     };
     return roleMap[role] || role;
@@ -264,7 +268,9 @@ export default function OrganizationSettingsPage() {
               onUpdateRole={handleUpdateOrgRole}
               onRemoveMember={handleRemoveOrgMember}
               roleOptions={[
+                { value: 'org_owner', label: 'Org Owner' },
                 { value: 'org_admin', label: 'Org Admin' },
+                { value: 'org_writer', label: 'Org Writer' },
                 { value: 'org_user', label: 'Org Member' },
               ]}
               removeLabel="Remove from Organization"
@@ -401,6 +407,7 @@ export default function OrganizationSettingsPage() {
                 onChange={(e) => setInviteRole(e.target.value)}
               >
                 <MenuItem value="org_admin">Organization Admin</MenuItem>
+                <MenuItem value="org_writer">Organization Writer</MenuItem>
                 <MenuItem value="org_user">Organization User</MenuItem>
               </Select>
             </FormControl>

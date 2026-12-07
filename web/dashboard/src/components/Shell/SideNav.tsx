@@ -19,6 +19,7 @@ import {
   colorBlue,
   colorRoseDark,
 } from '../../theme/tokens';
+import { isAdminAccess } from '../../utils/access';
 
 interface NavItemProps {
   to: string;
@@ -125,7 +126,7 @@ export function SideNav() {
   const { currentOrganization } = useOrganization();
   const { eventsNeedingDescription, propertiesNeedingDescription } = useSchemaStatus();
 
-  const isAdmin = currentOrganization?.access_level?.includes('admin') ?? false;
+  const isAdmin = isAdminAccess(currentOrganization?.access_level);
   const schemaBadgeCount = eventsNeedingDescription + propertiesNeedingDescription;
 
   return (

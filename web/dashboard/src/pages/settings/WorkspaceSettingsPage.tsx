@@ -34,6 +34,7 @@ import { apiErrorMessage } from '../../services/apiClient';
 import { invitationService, type Invitation } from '../../services/invitationService';
 import type { RoleType } from '../../components/Settings/RoleBadge';
 import { trackEvent } from '../../utils/analytics';
+import { isAdminAccess } from '../../utils/access';
 
 export default function WorkspaceSettingsPage() {
   const { currentOrganization } = useOrganization();
@@ -57,7 +58,7 @@ export default function WorkspaceSettingsPage() {
   // Delete confirmation dialog state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const isOrgAdmin = currentOrganization?.access_level?.includes('admin') ?? false;
+  const isOrgAdmin = isAdminAccess(currentOrganization?.access_level);
 
   // Track page view
   useEffect(() => {
@@ -117,7 +118,7 @@ export default function WorkspaceSettingsPage() {
     if (!currentOrganization || !currentWorkspace) return;
 
     try {
-      await workspaceService.updateMemberRole(currentOrganization.id, currentWorkspace.id, id, newRole as 'workspace_admin' | 'workspace_user');
+      await workspaceService.updateMemberRole(currentOrganization.id, currentWorkspace.id, id, newRole as 'workspace_admin' | 'workspace_writer' | 'workspace_user');
       setWorkspaceMembers((prev) => prev.map((m) => (m.id === id ? { ...m, role: newRole } : m)));
       showSuccess('Workspace role updated successfully.');
     } catch (err) {
@@ -166,9 +167,12 @@ export default function WorkspaceSettingsPage() {
 
   const formatRole = (role: string): string => {
     const roleMap: Record<string, string> = {
+      org_owner: 'Organization Owner',
       org_admin: 'Organization Admin',
+      org_writer: 'Organization Writer',
       org_user: 'Organization Member',
       workspace_admin: 'Workspace Admin',
+      workspace_writer: 'Workspace Writer',
       workspace_user: 'Workspace Member',
     };
     return roleMap[role] || role;
@@ -274,6 +278,7 @@ export default function WorkspaceSettingsPage() {
               onRemoveMember={handleRemoveWorkspaceMember}
               roleOptions={[
                 { value: 'workspace_admin', label: 'Workspace Admin' },
+                { value: 'workspace_writer', label: 'Workspace Writer' },
                 { value: 'workspace_user', label: 'Workspace Member' },
               ]}
               removeLabel="Remove from Workspace"
@@ -410,6 +415,7 @@ export default function WorkspaceSettingsPage() {
                 onChange={(e) => setInviteRole(e.target.value)}
               >
                 <MenuItem value="workspace_admin">Workspace Admin</MenuItem>
+                <MenuItem value="workspace_writer">Workspace Writer</MenuItem>
                 <MenuItem value="workspace_user">Workspace User</MenuItem>
               </Select>
             </FormControl>

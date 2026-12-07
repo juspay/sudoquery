@@ -27,14 +27,14 @@ interface UpdateWorkspaceRequest {
 
 interface AddWorkspaceMemberRequest {
   email: string;
-  role: 'workspace_admin' | 'workspace_user';
+  role: 'workspace_admin' | 'workspace_writer' | 'workspace_user';
 }
 
 interface WorkspaceMember {
   user_id: string;
   email: string;
   username: string;
-  role: 'workspace_admin' | 'workspace_user';
+  role: 'workspace_admin' | 'workspace_writer' | 'workspace_user';
 }
 
 interface WorkspaceToken {
@@ -48,7 +48,7 @@ interface WorkspaceToken {
 interface AddWorkspaceMemberResponse {
   user_id: string;
   workspace_id: string;
-  role: 'workspace_admin' | 'workspace_user';
+  role: 'workspace_admin' | 'workspace_writer' | 'workspace_user';
 }
 
 function orgHeader(organizationId: string): Record<string, string> {
@@ -104,7 +104,7 @@ export const workspaceService = {
     });
   },
 
-  async updateMemberRole(organizationId: string, workspaceId: string, userId: string, role: 'workspace_admin' | 'workspace_user'): Promise<void> {
+  async updateMemberRole(organizationId: string, workspaceId: string, userId: string, role: 'workspace_admin' | 'workspace_writer' | 'workspace_user'): Promise<void> {
     await apiClient.post(`/workspace/members/${userId}/role`, { role }, {
       headers: { ...orgHeader(organizationId), 'X-Workspace-Id': workspaceId },
     });
