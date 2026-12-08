@@ -44,4 +44,11 @@ jobs:
         run: npm test
 
       - name: Publish to NPM
-        run: npm publish --access public
+        # A prerelease (2.0.0-beta.N) goes to the beta dist-tag, so that
+        # `npm install sudo-query` keeps installing the latest stable version.
+        run: |
+          version=$(node -p "require('./package.json').version")
+          case "$version" in
+            *-*) npm publish --access public --tag beta ;;
+            *)   npm publish --access public ;;
+          esac
