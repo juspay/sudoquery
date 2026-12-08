@@ -33,5 +33,10 @@
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-x64-gnu": "^4.60.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/juspay/sudoquery.git",
+    "directory": "clients/typescript"
   }
 }
