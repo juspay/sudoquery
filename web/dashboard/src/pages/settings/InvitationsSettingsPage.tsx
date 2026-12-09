@@ -11,9 +11,12 @@ import { colorCream2, colorInk } from '../../theme/tokens';
 
 function formatRole(role: string): string {
   const roleMap: Record<string, string> = {
+    org_owner: 'Organization Owner',
     org_admin: 'Organization Admin',
+    org_writer: 'Organization Writer',
     org_user: 'Organization Member',
     workspace_admin: 'Workspace Admin',
+    workspace_writer: 'Workspace Writer',
     workspace_user: 'Workspace Member',
   };
 

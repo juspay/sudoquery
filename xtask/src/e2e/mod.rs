@@ -30,6 +30,7 @@ mod kafka;
 mod kafka_to_s3;
 mod kms;
 mod mock;
+mod openfga;
 mod opensearch;
 mod s3;
 mod server;

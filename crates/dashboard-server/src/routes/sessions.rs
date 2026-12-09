@@ -5,18 +5,22 @@ use axum::{
 
 use crate::{
     AppState,
-    middleware::WorkspaceAccess,
+    middleware::CurrentWorkspace,
     opensearch::{CursorPage, Event, QueryRequest, SessionSummary, SortOrder},
     routes::search::{SearchError, workspace_scope},
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ List Sessions ============
 
 /// The query must hold a bounded `range` on `occurred_at`: every page
 /// aggregates all the events it matches.
+#[authorized(CanView)]
 pub async fn list_sessions(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<QueryRequest>,
 ) -> Result<Json<CursorPage<SessionSummary>>, SearchError> {
     let scope = workspace_scope(&workspace)?;
@@ -28,9 +32,10 @@ pub async fn list_sessions(
 
 // ============ Get Session Events ============
 
+#[authorized(CanView)]
 pub async fn get_session(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Path(session_id): Path<String>,
     Json(req): Json<QueryRequest>,
 ) -> Result<Json<CursorPage<Event>>, SearchError> {

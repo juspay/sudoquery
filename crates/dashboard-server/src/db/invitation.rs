@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]
@@ -137,7 +137,7 @@ pub async fn list_invitations_for_target(
 }
 
 pub async fn accept_invitation(
-    pool: &PgPool,
+    executor: impl PgExecutor<'_>,
     invitation_id: Uuid,
 ) -> Result<Invitation, sqlx::Error> {
     sqlx::query_as::<_, Invitation>(
@@ -149,7 +149,7 @@ pub async fn accept_invitation(
         "#,
     )
     .bind(invitation_id)
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
 }
 

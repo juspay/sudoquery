@@ -1,0 +1,301 @@
+{
+  "schema_version": "1.1",
+  "type_definitions": [
+    {
+      "type": "user"
+    },
+    {
+      "metadata": {
+        "relations": {
+          "admin": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "can_create_workspace": {},
+          "can_delete_org": {},
+          "can_manage_billing": {},
+          "can_manage_members": {},
+          "can_update": {},
+          "can_view": {},
+          "owner": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "viewer": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "writer": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        }
+      },
+      "relations": {
+        "admin": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "owner"
+                }
+              }
+            ]
+          }
+        },
+        "can_create_workspace": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_delete_org": {
+          "computedUserset": {
+            "relation": "owner"
+          }
+        },
+        "can_manage_billing": {
+          "computedUserset": {
+            "relation": "owner"
+          }
+        },
+        "can_manage_members": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_update": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_view": {
+          "computedUserset": {
+            "relation": "viewer"
+          }
+        },
+        "owner": {
+          "this": {}
+        },
+        "viewer": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "writer"
+                }
+              }
+            ]
+          }
+        },
+        "writer": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "type": "organization"
+    },
+    {
+      "metadata": {
+        "relations": {
+          "admin": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "can_delete": {},
+          "can_edit": {},
+          "can_manage_members": {},
+          "can_update": {},
+          "can_view": {},
+          "parent": {
+            "directly_related_user_types": [
+              {
+                "type": "organization"
+              }
+            ]
+          },
+          "viewer": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          },
+          "writer": {
+            "directly_related_user_types": [
+              {
+                "type": "user"
+              }
+            ]
+          }
+        }
+      },
+      "relations": {
+        "admin": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "admin"
+                  },
+                  "tupleset": {
+                    "relation": "parent"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "can_delete": {
+          "tupleToUserset": {
+            "computedUserset": {
+              "relation": "owner"
+            },
+            "tupleset": {
+              "relation": "parent"
+            }
+          }
+        },
+        "can_edit": {
+          "computedUserset": {
+            "relation": "writer"
+          }
+        },
+        "can_manage_members": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_update": {
+          "computedUserset": {
+            "relation": "admin"
+          }
+        },
+        "can_view": {
+          "computedUserset": {
+            "relation": "viewer"
+          }
+        },
+        "parent": {
+          "this": {}
+        },
+        "viewer": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "writer"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "viewer"
+                  },
+                  "tupleset": {
+                    "relation": "parent"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "writer": {
+          "union": {
+            "child": [
+              {
+                "this": {}
+              },
+              {
+                "computedUserset": {
+                  "relation": "admin"
+                }
+              },
+              {
+                "tupleToUserset": {
+                  "computedUserset": {
+                    "relation": "writer"
+                  },
+                  "tupleset": {
+                    "relation": "parent"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "type": "workspace"
+    },
+    {
+      "type": "auth_model_id"
+    },
+    {
+      "metadata": {
+        "relations": {
+          "exists": {
+            "directly_related_user_types": [
+              {
+                "type": "auth_model_id",
+                "wildcard": {}
+              }
+            ]
+          },
+          "openfga_id": {
+            "directly_related_user_types": [
+              {
+                "type": "auth_model_id"
+              }
+            ]
+          }
+        }
+      },
+      "relations": {
+        "exists": {
+          "this": {}
+        },
+        "openfga_id": {
+          "this": {}
+        }
+      },
+      "type": "model_version"
+    }
+  ]
+}

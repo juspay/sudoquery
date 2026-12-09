@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum WorkspaceRole {
     #[sea_orm(string_value = "workspace_admin")]
     WorkspaceAdmin,
+    #[sea_orm(string_value = "workspace_writer")]
+    WorkspaceWriter,
     #[sea_orm(string_value = "workspace_user")]
     WorkspaceUser,
 }

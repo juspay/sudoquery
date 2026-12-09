@@ -33,7 +33,9 @@ export function MembersTable({ members, onUpdateRole, onRemoveMember, isAdmin = 
   const [selectedMember, setSelectedMember] = useState<MemberRow | null>(null);
 
   const defaultRoleOptions: RoleOption[] = [
+    { value: 'org_owner', label: 'Org Owner' },
     { value: 'org_admin', label: 'Org Admin' },
+    { value: 'org_writer', label: 'Org Writer' },
     { value: 'org_user', label: 'Org Member' },
   ];
   const effectiveRoleOptions = roleOptions ?? defaultRoleOptions;

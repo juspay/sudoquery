@@ -1,0 +1,45 @@
+model
+  schema 1.1
+
+type user
+
+type organization
+  relations
+    # Roles (assignable)
+    define owner: [user]
+    define admin: [user] or owner
+    define writer: [user] or admin
+    define viewer: [user] or writer
+
+    # Permissions (what the app checks)
+    define can_delete_org: owner
+    define can_manage_billing: owner
+    define can_manage_members: admin
+    define can_create_workspace: admin
+    define can_update: admin
+    define can_view: viewer
+
+type workspace
+  relations
+    define parent: [organization]
+
+    # Roles: a direct grant on the workspace, or inherited from the org
+    define admin: [user] or admin from parent
+    define writer: [user] or admin or writer from parent
+    define viewer: [user] or writer or viewer from parent
+
+    # Permissions
+    define can_delete: owner from parent
+    define can_manage_members: admin
+    define can_edit: writer
+    define can_update: admin
+    define can_view: viewer
+
+# Bookkeeping for openfga-client's TupleModelManager: which model versions
+# were applied to the store, and their OpenFGA model ids.
+type auth_model_id
+
+type model_version
+  relations
+    define openfga_id: [auth_model_id]
+    define exists: [auth_model_id:*]

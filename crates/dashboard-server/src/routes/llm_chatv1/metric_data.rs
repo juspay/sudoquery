@@ -2,11 +2,14 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::authz::{authorized, declare_resource};
 use crate::{
     AppState,
     db::{chat, message},
-    middleware::{AuthUser, WorkspaceAccess},
+    middleware::{AuthUser, CurrentWorkspace},
 };
+
+declare_resource!(Workspace);
 
 #[derive(serde::Deserialize)]
 pub struct MetricRequest {
@@ -20,10 +23,11 @@ pub struct MetricResponse {
     data: Value,
 }
 
+#[authorized(CanView)]
 pub async fn get_metric_data_handler(
     State(state): State<AppState>,
     _auth_user: AuthUser,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<MetricRequest>,
 ) -> Result<Json<MetricResponse>, StatusCode> {
     let chat = chat::get_chat_by_id(&state.db_pool, req.chat_id)

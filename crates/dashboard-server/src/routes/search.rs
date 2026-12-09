@@ -8,9 +8,12 @@ use serde_json::Value;
 
 use crate::{
     AppState, db,
-    middleware::WorkspaceAccess,
+    middleware::CurrentWorkspace,
     opensearch::{CursorPage, Event, OpenSearchError, QueryRequest, Scope, SortOrder},
 };
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 // ============ Request/Response Types ============
 
@@ -27,9 +30,10 @@ pub struct CountResponse {
 
 // ============ Search Events ============
 
+#[authorized(CanView)]
 pub async fn search(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<QueryRequest>,
 ) -> Result<Json<CursorPage<Event>>, SearchError> {
     let scope = workspace_scope(&workspace)?;
@@ -44,9 +48,10 @@ pub async fn search(
 
 // ============ Count Events ============
 
+#[authorized(CanView)]
 pub async fn count(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<CountRequest>,
 ) -> Result<Json<CountResponse>, SearchError> {
     let scope = workspace_scope(&workspace)?;
@@ -58,9 +63,10 @@ pub async fn count(
 
 // ============ Get Single Event ============
 
+#[authorized(CanView)]
 pub async fn get_doc(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Path(doc_id): Path<String>,
 ) -> Result<Json<Event>, SearchError> {
     let scope = workspace_scope(&workspace)?;

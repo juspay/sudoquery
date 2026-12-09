@@ -239,6 +239,54 @@ services:
           -H 'osd-xsrf: true' -H 'Content-Type: application/json' \
           -d '{"changes":{"defaultIndex":"events","timepicker:timeDefaults":"{\"from\":\"now-7d\",\"to\":\"now\"}"}}'
 
+  # OpenFGA for dashboard-server's permission checks, in its own `openfga`
+  # database: gRPC (OPENFGA_URL) on localhost:18081, HTTP API on 18080.
+  openfga-db-init:
+    image: postgres:17
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: hyper_analytics
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h postgres -U hyper_analytics_user -d hyper_analytics -tAc \
+          "SELECT 1 FROM pg_database WHERE datname = 'openfga'" | grep -q 1 \
+        || psql -h postgres -U hyper_analytics_user -d hyper_analytics -c 'CREATE DATABASE openfga'
+
+  openfga-migrate:
+    image: openfga/openfga:v1.22.1
+    restart: "no"
+    depends_on:
+      openfga-db-init:
+        condition: service_completed_successfully
+    command: migrate
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://hyper_analytics_user:hyper_analytics@postgres:5432/openfga?sslmode=disable
+
+  openfga:
+    image: openfga/openfga:v1.22.1
+    restart: unless-stopped
+    depends_on:
+      openfga-migrate:
+        condition: service_completed_successfully
+    command: run
+    environment:
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://hyper_analytics_user:hyper_analytics@postgres:5432/openfga?sslmode=disable
+      OPENFGA_PLAYGROUND_ENABLED: "false"
+    ports:
+      - "18080:8080"
+      - "18081:8081"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=openfga:8081"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
 volumes:
   postgres_data:
   redpanda_data:

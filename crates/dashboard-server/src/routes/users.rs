@@ -1,14 +1,16 @@
 use axum::{extract::State, http::StatusCode, response::Json};
-use canonical_event::WorkspaceId;
 use serde::{Deserialize, Serialize};
-use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::{
-    AppState, db,
+    AppState,
+    authz::{AuthzError, CommitError, authorized, declare_resource, organization, workspace},
+    db::{self, OrgRole, WorkspaceRole},
     keycloak::KeycloakError,
-    middleware::{AuthError, AuthUser, OrgAdmin, OrgContext, WorkspaceAccess},
+    middleware::{AuthError, AuthUser, CurrentOrg, CurrentWorkspace},
 };
+
+declare_resource!(Workspace);
 
 // ============ Create User (Organization Admin) ============
 
@@ -26,11 +28,9 @@ pub struct CreateUserResponse {
     pub email: String,
 }
 
+#[authorized(organization::CanManageMembers)]
 pub async fn create_user(
     State(state): State<AppState>,
-    OrgAdmin {
-        organization: _, ..
-    }: OrgAdmin,
     Json(req): Json<CreateUserRequest>,
 ) -> Result<(StatusCode, Json<CreateUserResponse>), ApiError> {
     // Create user in Keycloak
@@ -58,12 +58,11 @@ pub async fn create_user(
 
 // ============ Delete User (Organization Admin) ============
 
+#[authorized(organization::CanManageMembers)]
 pub async fn delete_user(
     State(state): State<AppState>,
-    OrgAdmin {
-        auth_user,
-        organization,
-    }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     axum::extract::Path(user_id): axum::extract::Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let user_uuid = Uuid::parse_str(&user_id).map_err(|_| ApiError::InvalidUserId)?;
@@ -84,9 +83,14 @@ pub async fn delete_user(
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
-    if membership.is_none() {
+    let Some(membership) = membership else {
         return Err(ApiError::UserNotFound);
+    };
+    if membership.role == OrgRole::OrgOwner {
+        organization::require_owner(&state.authz, &auth_user, &organization.id).await?;
     }
+
+    state.authz.forget_user(user_uuid).await?;
 
     // Soft delete user from database (Keycloak account is intentionally left untouched)
     db::soft_delete_user(&state.db_pool, user_uuid)
@@ -131,24 +135,12 @@ pub struct WorkspaceMemberResponse {
     pub role: String,
 }
 
+#[authorized(CanManageMembers)]
 pub async fn add_workspace_member(
     State(state): State<AppState>,
-    OrgContext {
-        auth_user,
-        organization,
-        role: org_role,
-    }: OrgContext,
-    headers: axum::http::HeaderMap,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<AddWorkspaceMemberRequest>,
 ) -> Result<(StatusCode, Json<WorkspaceMemberResponse>), ApiError> {
-    let workspace_id_str = headers
-        .get("X-Workspace-Id")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::InvalidWorkspaceId)?;
-
-    let workspace_id =
-        WorkspaceId::from_str(workspace_id_str).map_err(|_| ApiError::InvalidWorkspaceId)?;
-
     // Resolve user by ID or email
     let user_uuid = if let Some(user_id) = req.user_id {
         Uuid::parse_str(&user_id).map_err(|_| ApiError::InvalidUserId)?
@@ -162,41 +154,20 @@ pub async fn add_workspace_member(
         return Err(ApiError::InvalidUserId);
     };
 
-    // Verify workspace exists and belongs to the organization context
-    let workspace = db::get_workspace_by_id(&state.db_pool, &workspace_id)
-        .await
-        .map_err(|e| ApiError::Database(e.to_string()))?
-        .ok_or(ApiError::WorkspaceNotFound)?;
+    let role = WorkspaceRole::parse(&req.role).ok_or(ApiError::InvalidRole)?;
 
-    if workspace.organization_id.as_ref() != Some(&organization.id) {
-        return Err(ApiError::WorkspaceNotFound);
-    }
-
-    // Check if the requesting user is workspace admin or org admin
-    match org_role {
-        Some(db::OrgRole::OrgAdmin) => {} // Org admin can add anyone
-        Some(db::OrgRole::OrgUser) | None => {
-            // Check if requesting user is workspace admin
-            let pm = db::get_workspace_membership(&state.db_pool, auth_user.user.id, &workspace_id)
-                .await
-                .map_err(|e| ApiError::Database(e.to_string()))?;
-
-            match pm {
-                Some(m) if m.role == db::WorkspaceRole::WorkspaceAdmin => {}
-                _ => return Err(ApiError::Forbidden),
-            }
-        }
-    };
-
-    let role = match req.role.as_str() {
-        "workspace_admin" => db::WorkspaceRole::WorkspaceAdmin,
-        "workspace_user" => db::WorkspaceRole::WorkspaceUser,
-        _ => return Err(ApiError::InvalidRole),
-    };
-
-    let membership = db::add_user_to_workspace(&state.db_pool, user_uuid, &workspace_id, &role)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    let membership = db::add_user_to_workspace(&mut *tx, user_uuid, &workspace.id, &role)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
+    state
+        .authz
+        .commit_with(
+            tx,
+            vec![workspace::member(user_uuid, &role, &workspace.id)],
+            vec![],
+        )
+        .await?;
 
     Ok((
         StatusCode::CREATED,
@@ -210,24 +181,13 @@ pub async fn add_workspace_member(
 
 // ============ Remove User from Workspace ============
 
+#[authorized(CanManageMembers)]
 pub async fn remove_workspace_member(
     State(state): State<AppState>,
-    OrgContext {
-        auth_user,
-        organization,
-        role: org_role,
-    }: OrgContext,
-    headers: axum::http::HeaderMap,
+    CurrentWorkspace(workspace): CurrentWorkspace,
+    auth_user: AuthUser,
     axum::extract::Path(user_id): axum::extract::Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    let workspace_id_str = headers
-        .get("X-Workspace-Id")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(ApiError::InvalidWorkspaceId)?;
-
-    let workspace_id =
-        WorkspaceId::from_str(workspace_id_str).map_err(|_| ApiError::InvalidWorkspaceId)?;
-
     let user_uuid = Uuid::parse_str(&user_id).map_err(|_| ApiError::InvalidUserId)?;
 
     // Prevent users from removing themselves
@@ -235,25 +195,21 @@ pub async fn remove_workspace_member(
         return Err(ApiError::CannotRemoveSelf);
     }
 
-    // Verify workspace exists and belongs to the organization context
-    let workspace = db::get_workspace_by_id(&state.db_pool, &workspace_id)
+    let membership = db::get_workspace_membership(&state.db_pool, user_uuid, &workspace.id)
         .await
-        .map_err(|e| ApiError::Database(e.to_string()))?
-        .ok_or(ApiError::WorkspaceNotFound)?;
-
-    if workspace.organization_id.as_ref() != Some(&organization.id) {
-        return Err(ApiError::WorkspaceNotFound);
+        .map_err(|e| ApiError::Database(e.to_string()))?;
+    if let Some(membership) = membership {
+        state
+            .authz
+            .revoke(workspace::member(
+                user_uuid,
+                &membership.role,
+                &workspace.id,
+            ))
+            .await?;
     }
 
-    // Check if user is workspace admin or org admin
-    match org_role {
-        Some(db::OrgRole::OrgAdmin) => {} // Org admin can remove anyone
-        Some(db::OrgRole::OrgUser) | None => {
-            return Err(ApiError::Forbidden);
-        }
-    };
-
-    db::remove_user_from_workspace(&state.db_pool, user_uuid, &workspace_id)
+    db::remove_user_from_workspace(&state.db_pool, user_uuid, &workspace.id)
         .await
         .map_err(|e| ApiError::Database(e.to_string()))?;
 
@@ -270,9 +226,10 @@ pub struct WorkspaceMemberListResponse {
     pub role: String,
 }
 
+#[authorized(CanView)]
 pub async fn list_workspace_members(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<Vec<WorkspaceMemberListResponse>>, ApiError> {
     let members = db::list_workspace_members(&state.db_pool, &workspace.id)
         .await
@@ -299,22 +256,27 @@ pub enum ApiError {
     Auth(#[from] AuthError),
     #[error(transparent)]
     Keycloak(#[from] KeycloakError),
+    #[error(transparent)]
+    Authz(#[from] AuthzError),
     #[error("Invalid user ID")]
     InvalidUserId,
-    #[error("Invalid workspace ID")]
-    InvalidWorkspaceId,
     #[error("Invalid role")]
     InvalidRole,
     #[error("User not found")]
     UserNotFound,
-    #[error("Workspace not found")]
-    WorkspaceNotFound,
-    #[error("Forbidden")]
-    Forbidden,
     #[error("Cannot remove yourself")]
     CannotRemoveSelf,
     #[error("Database error: {0}")]
     Database(String),
+}
+
+impl From<CommitError> for ApiError {
+    fn from(error: CommitError) -> Self {
+        match error {
+            CommitError::Authz(e) => ApiError::Authz(e),
+            CommitError::Database(e) => ApiError::Database(e.to_string()),
+        }
+    }
 }
 
 impl axum::response::IntoResponse for ApiError {
@@ -324,16 +286,10 @@ impl axum::response::IntoResponse for ApiError {
         let (status, message): (StatusCode, String) = match self {
             ApiError::Auth(e) => return e.into_response(),
             ApiError::Keycloak(e) => return e.into_response(),
+            ApiError::Authz(e) => return e.into_response(),
             ApiError::InvalidUserId => (StatusCode::BAD_REQUEST, "Invalid user ID".to_string()),
-            ApiError::InvalidWorkspaceId => {
-                (StatusCode::BAD_REQUEST, "Invalid workspace ID".to_string())
-            }
             ApiError::InvalidRole => (StatusCode::BAD_REQUEST, "Invalid role".to_string()),
             ApiError::UserNotFound => (StatusCode::NOT_FOUND, "User not found".to_string()),
-            ApiError::WorkspaceNotFound => {
-                (StatusCode::NOT_FOUND, "Workspace not found".to_string())
-            }
-            ApiError::Forbidden => (StatusCode::FORBIDDEN, "Forbidden".to_string()),
             ApiError::CannotRemoveSelf => (
                 StatusCode::BAD_REQUEST,
                 "Cannot remove yourself".to_string(),

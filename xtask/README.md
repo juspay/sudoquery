@@ -183,15 +183,22 @@ workspace_`). Exit code 1 if any case fails, with the service log tail printed.
 
 ### `e2e dashboard`
 
-Organization and workspace creation against `dashboard-server`. Needs the
-compose postgres, redpanda, clickhouse and opensearch (`cargo xtask setup
-postgres redpanda clickhouse opensearch opensearch-init`):
+Organization and workspace creation, and authorization, against
+`dashboard-server`. Needs the compose postgres, redpanda, clickhouse,
+opensearch and openfga (`cargo xtask setup postgres redpanda clickhouse
+opensearch opensearch-init openfga`):
 
 - **Database:** a throwaway `dashboard_e2e_<random>` database is created on
   the dev Postgres (`DATABASE_URL` or the default above), migrated from
   scratch, and dropped afterwards. Dev data is never touched.
 - **Auth:** an in-process dummy OIDC provider serves the realm JWKS and mints
   RS256 access tokens shaped like Keycloak's. Keys are generated per run.
+- **Authorization:** the server keeps its tuples in an OpenFGA store of its
+  own, `e2e-dashboard-<run id>` (`OPENFGA_URL`, default the compose gRPC
+  port; the suite uses the HTTP API at `OPENFGA_HTTP_URL`), deleted
+  afterwards. Cases check org roles reaching workspaces, owner-only
+  operations, revocation, unknown objects answering 403, and the admin sync
+  restoring a lost tuple.
 - **Workspaces:** a new workspace must stay `PENDING` with nothing provisioned.
   Admin-API provisioning is checked against the real Kafka topic,
   ClickHouse database and OpenSearch data stream it creates: the database's

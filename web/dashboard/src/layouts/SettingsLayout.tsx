@@ -9,6 +9,7 @@ import {
   colorBlue,
   colorBluePale,
 } from '../theme/tokens';
+import { isAdminAccess } from '../utils/access';
 
 interface SettingsNavItemProps {
   to: string;
@@ -48,7 +49,7 @@ function SettingsNavItem({ to, label, adminOnly, isAdmin }: SettingsNavItemProps
 
 export default function SettingsLayout() {
   const { currentOrganization } = useOrganization();
-  const isAdmin = currentOrganization?.access_level?.includes('admin') ?? false;
+  const isAdmin = isAdminAccess(currentOrganization?.access_level);
 
   return (
     <Box sx={{ display: 'flex', height: '100%', overflow: 'hidden' }}>

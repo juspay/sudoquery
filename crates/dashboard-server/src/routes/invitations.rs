@@ -10,16 +10,20 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    authz::{AuthzError, CommitError, authorized, declare_resource, organization, workspace},
     db::{self, Invitation, InvitationStatus, InvitationType, OrgRole, WorkspaceRole},
-    middleware::{AuthUser, OrgAdmin, OrgContext, WorkspaceAccess, WorkspaceAdmin},
+    middleware::{AuthError, AuthUser, CurrentOrg, CurrentWorkspace},
 };
+
+declare_resource!(Organization);
 
 // ============ Create Invitation ============
 
 #[derive(Deserialize)]
 pub struct CreateInvitationRequest {
     pub email: String,
-    pub role: String, // "org_admin", "org_user", "workspace_admin", "workspace_user"
+    /// `org_*` for an organization invitation, `workspace_*` for a workspace one.
+    pub role: String,
 }
 
 #[derive(Serialize)]
@@ -59,12 +63,11 @@ impl From<Invitation> for InvitationResponse {
 
 // ============ Create Organization Invitation ============
 
+#[authorized(CanManageMembers)]
 pub async fn create_organization_invitation(
     State(state): State<AppState>,
-    OrgAdmin {
-        organization,
-        auth_user,
-    }: OrgAdmin,
+    CurrentOrg(organization): CurrentOrg,
+    auth_user: AuthUser,
     Json(req): Json<CreateInvitationRequest>,
 ) -> Result<(StatusCode, Json<InvitationResponse>), InvitationError> {
     // Prevent self-invite
@@ -72,12 +75,11 @@ pub async fn create_organization_invitation(
         return Err(InvitationError::CannotInviteSelf);
     }
 
-    // Validate role for organization
-    let role = match req.role.as_str() {
-        "org_admin" => "org_admin",
-        "org_user" => "org_user",
-        _ => return Err(InvitationError::InvalidRole),
-    };
+    let role = OrgRole::parse(&req.role).ok_or(InvitationError::InvalidRole)?;
+    if role == OrgRole::OrgOwner {
+        organization::require_owner(&state.authz, &auth_user, &organization.id).await?;
+    }
+    let role = role.as_str();
 
     let invitation = db::create_invitation(
         &state.db_pool,
@@ -95,12 +97,11 @@ pub async fn create_organization_invitation(
 
 // ============ Create Workspace Invitation ============
 
+#[authorized(workspace::CanManageMembers)]
 pub async fn create_workspace_invitation(
     State(state): State<AppState>,
-    WorkspaceAdmin {
-        auth_user,
-        workspace,
-    }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
+    auth_user: AuthUser,
     Json(req): Json<CreateInvitationRequest>,
 ) -> Result<(StatusCode, Json<InvitationResponse>), InvitationError> {
     // Prevent self-invite
@@ -108,12 +109,9 @@ pub async fn create_workspace_invitation(
         return Err(InvitationError::CannotInviteSelf);
     }
 
-    // Validate role for workspace
-    let role = match req.role.as_str() {
-        "workspace_admin" => "workspace_admin",
-        "workspace_user" => "workspace_user",
-        _ => return Err(InvitationError::InvalidRole),
-    };
+    let role = WorkspaceRole::parse(&req.role)
+        .ok_or(InvitationError::InvalidRole)?
+        .as_str();
 
     let invitation = db::create_invitation(
         &state.db_pool,
@@ -159,16 +157,11 @@ pub async fn list_sent_invitations(
 
 // ============ List Organization Invitations ============
 
+#[authorized(CanView)]
 pub async fn list_organization_invitations(
     State(state): State<AppState>,
-    OrgContext {
-        organization, role, ..
-    }: OrgContext,
+    CurrentOrg(organization): CurrentOrg,
 ) -> Result<Json<Vec<InvitationResponse>>, InvitationError> {
-    if role.is_none() {
-        return Err(InvitationError::Forbidden);
-    }
-
     let invitations = db::list_invitations_for_target(
         &state.db_pool,
         organization.id.as_ref(),
@@ -183,9 +176,10 @@ pub async fn list_organization_invitations(
 
 // ============ List Workspace Invitations ============
 
+#[authorized(workspace::CanView)]
 pub async fn list_workspace_invitations(
     State(state): State<AppState>,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<Json<Vec<InvitationResponse>>, InvitationError> {
     let invitations = db::list_invitations_for_target(
         &state.db_pool,
@@ -235,35 +229,34 @@ pub async fn accept_invitation(
     }
 
     // Accept the invitation
-    let invitation = db::accept_invitation(&state.db_pool, invitation_uuid)
+    let mut tx = state.db_pool.begin().await.map_err(CommitError::from)?;
+    let invitation = db::accept_invitation(&mut *tx, invitation_uuid)
         .await
         .map_err(|e| InvitationError::Database(e.to_string()))?;
 
     // Add user to organization or workspace based on invitation type
-    match invitation.invitation_type {
+    let grant = match invitation.invitation_type {
         InvitationType::Organization => {
-            let role = match invitation.role.as_str() {
-                "org_admin" => OrgRole::OrgAdmin,
-                _ => OrgRole::OrgUser,
-            };
+            let role = OrgRole::parse(&invitation.role).ok_or(InvitationError::InvalidRole)?;
             let org_id = OrgId::from_str(&invitation.target_id)
                 .map_err(|_| InvitationError::InvalidTargetId)?;
-            db::add_user_to_organization(&state.db_pool, user.id, &org_id, &role)
+            db::add_user_to_organization(&mut *tx, user.id, &org_id, &role)
                 .await
                 .map_err(|e| InvitationError::Database(e.to_string()))?;
+            organization::member(user.id, &role, &org_id)
         }
         InvitationType::Workspace => {
-            let role = match invitation.role.as_str() {
-                "workspace_admin" => WorkspaceRole::WorkspaceAdmin,
-                _ => WorkspaceRole::WorkspaceUser,
-            };
+            let role =
+                WorkspaceRole::parse(&invitation.role).ok_or(InvitationError::InvalidRole)?;
             let workspace_id = WorkspaceId::from_str(&invitation.target_id)
                 .map_err(|_| InvitationError::InvalidTargetId)?;
-            db::add_user_to_workspace(&state.db_pool, user.id, &workspace_id, &role)
+            db::add_user_to_workspace(&mut *tx, user.id, &workspace_id, &role)
                 .await
                 .map_err(|e| InvitationError::Database(e.to_string()))?;
+            workspace::member(user.id, &role, &workspace_id)
         }
-    }
+    };
+    state.authz.commit_with(tx, vec![grant], vec![]).await?;
 
     Ok((
         StatusCode::OK,
@@ -283,7 +276,7 @@ pub struct RevokeInvitationResponse {
 
 pub async fn revoke_invitation(
     State(state): State<AppState>,
-    AuthUser { user, .. }: AuthUser,
+    auth_user: AuthUser,
     Path(invitation_id): Path<String>,
 ) -> Result<(StatusCode, Json<RevokeInvitationResponse>), InvitationError> {
     let invitation_uuid =
@@ -295,11 +288,26 @@ pub async fn revoke_invitation(
         .map_err(|e| InvitationError::Database(e.to_string()))?
         .ok_or(InvitationError::NotFound)?;
 
-    // Only the inviter or an admin can revoke
-    // For simplicity, we'll check if the user is the inviter
-    // In a real app, you'd also check if user is org/workspace admin
-    if invitation.invited_by != user.id {
-        return Err(InvitationError::Forbidden);
+    // The inviter, or anyone who manages the target's members
+    if invitation.invited_by != auth_user.user.id {
+        match invitation.invitation_type {
+            InvitationType::Organization => {
+                let org_id = OrgId::from_str(&invitation.target_id)
+                    .map_err(|_| InvitationError::InvalidTargetId)?;
+                state
+                    .authz
+                    .require::<organization::CanManageMembers>(&auth_user, &org_id)
+                    .await?;
+            }
+            InvitationType::Workspace => {
+                let workspace_id = WorkspaceId::from_str(&invitation.target_id)
+                    .map_err(|_| InvitationError::InvalidTargetId)?;
+                state
+                    .authz
+                    .require::<workspace::CanManageMembers>(&auth_user, &workspace_id)
+                    .await?;
+            }
+        }
     }
 
     // Check if already processed
@@ -348,6 +356,19 @@ pub enum InvitationError {
     Forbidden,
     #[error("Database error: {0}")]
     Database(String),
+    #[error(transparent)]
+    Auth(#[from] AuthError),
+    #[error(transparent)]
+    Authz(#[from] AuthzError),
+}
+
+impl From<CommitError> for InvitationError {
+    fn from(error: CommitError) -> Self {
+        match error {
+            CommitError::Authz(e) => InvitationError::Authz(e),
+            CommitError::Database(e) => InvitationError::Database(e.to_string()),
+        }
+    }
 }
 
 impl axum::response::IntoResponse for InvitationError {
@@ -391,6 +412,8 @@ impl axum::response::IntoResponse for InvitationError {
                     "Internal server error".to_string(),
                 )
             }
+            InvitationError::Auth(e) => return e.into_response(),
+            InvitationError::Authz(e) => return e.into_response(),
         };
         (status, Json(serde_json::json!({ "error": message }))).into_response()
     }

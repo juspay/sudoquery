@@ -36,6 +36,7 @@ import {
 } from '../theme/tokens';
 import { LoadingSkeleton } from '../components/shared/LoadingSkeleton';
 import { DescriptionEditDialog } from '../components/shared/DescriptionEditDialog';
+import { isAdminAccess } from '../utils/access';
 
 interface MergedProperty extends EventSchemaProperty {
   description: string;
@@ -72,7 +73,7 @@ export default function EventSchemaPage() {
   const [editLoading, setEditLoading] = useState(false);
 
   // Permission check - org admin can always edit, workspace admin can edit their workspace
-  const isOrgAdmin = currentOrganization?.access_level?.includes('admin') ?? false;
+  const isOrgAdmin = isAdminAccess(currentOrganization?.access_level);
   const isWorkspaceAdmin = (currentWorkspace as { access_level?: string })?.access_level?.includes('admin') ?? false;
   const canEdit = isOrgAdmin || isWorkspaceAdmin;
 

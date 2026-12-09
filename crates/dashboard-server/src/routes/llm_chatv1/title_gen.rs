@@ -6,10 +6,13 @@ use uuid::Uuid;
 use crate::{
     AppState,
     db::{chat, message},
-    middleware::{WorkspaceAccess, auth::AuthUser},
+    middleware::{AuthUser, CurrentWorkspace},
 };
 
 use super::types::{ChatMessage, ChatResponse};
+use crate::authz::{authorized, declare_resource};
+
+declare_resource!(Workspace);
 
 #[derive(Deserialize)]
 pub struct GenerateTitleRequest {
@@ -65,10 +68,11 @@ const GENERATE_TITLE_TOOL: &str = r#"{
     }
 }"#;
 
+#[authorized(CanView)]
 pub async fn generate_title_handler(
     State(state): State<AppState>,
     _auth_user: AuthUser,
-    WorkspaceAccess { workspace, .. }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Json(req): Json<GenerateTitleRequest>,
 ) -> Result<Json<GenerateTitleResponse>, TitleGenError> {
     let chat_id = req.chat_id;

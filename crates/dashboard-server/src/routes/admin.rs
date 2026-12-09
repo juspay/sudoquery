@@ -149,6 +149,19 @@ pub async fn get_workspace_provisioning(
     }))
 }
 
+// ============ Sync Authorization ============
+
+pub async fn sync_authz(
+    State(state): State<AppState>,
+    _: Admin,
+) -> Result<Json<Value>, AdminError> {
+    match state.authz.reconcile(&state.db_pool).await {
+        Ok(Some(report)) => Ok(Json(serde_json::json!(report))),
+        Ok(None) => Err(AdminError::AuthzDisabled),
+        Err(e) => Err(AdminError::AuthzSync(e.to_string())),
+    }
+}
+
 // ============ Error Types ============
 
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +178,10 @@ pub enum AdminError {
     Refused(WorkspaceStatus),
     #[error("Database error: {0}")]
     Database(String),
+    #[error("Authorization is disabled")]
+    AuthzDisabled,
+    #[error("Authorization sync failed: {0}")]
+    AuthzSync(String),
 }
 
 impl IntoResponse for AdminError {
@@ -205,6 +222,17 @@ impl IntoResponse for AdminError {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     serde_json::json!({ "error": "Internal server error" }),
+                )
+            }
+            AdminError::AuthzDisabled => (
+                StatusCode::CONFLICT,
+                serde_json::json!({ "error": "Authorization is disabled (AUTHZ_PROVIDER=disabled)" }),
+            ),
+            AdminError::AuthzSync(e) => {
+                tracing::error!("Authorization sync failed: {}", e);
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    serde_json::json!({ "error": "Authorization sync failed" }),
                 )
             }
         };

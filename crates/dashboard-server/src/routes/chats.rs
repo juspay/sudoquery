@@ -6,14 +6,17 @@ use axum::{
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::authz::{authorized, declare_resource};
 use crate::{
     AppState,
     db::{
         self,
         chat::{self, ChatType},
     },
-    middleware::WorkspaceAccess,
+    middleware::{AuthUser, CurrentWorkspace},
 };
+
+declare_resource!(Workspace);
 
 #[derive(Serialize)]
 pub struct ChatResponse {
@@ -25,13 +28,11 @@ pub struct ChatResponse {
     pub created_at: String,
 }
 
+#[authorized(CanView)]
 pub async fn list_chats(
     State(state): State<AppState>,
-    WorkspaceAccess {
-        workspace,
-        auth_user,
-        ..
-    }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
+    auth_user: AuthUser,
 ) -> Result<Json<Vec<ChatResponse>>, ChatError> {
     let chats =
         db::list_chats_by_workspace_and_user(&state.db_pool, &workspace.id, auth_user.user.id)
@@ -56,14 +57,11 @@ pub async fn list_chats(
     Ok(Json(response))
 }
 
+#[authorized(CanView)]
 pub async fn delete_chat(
     State(state): State<AppState>,
     Path(chat_id): Path<Uuid>,
-    WorkspaceAccess {
-        workspace,
-        auth_user,
-        ..
-    }: WorkspaceAccess,
+    CurrentWorkspace(workspace): CurrentWorkspace,
 ) -> Result<StatusCode, ChatError> {
     let chat = match chat::get_chat_by_id(&state.db_pool, chat_id).await {
         Ok(Some(c)) => c,

@@ -37,6 +37,9 @@ tokio-stream = "0.1.18"
 futures-util = "0.3.32"
 async-stream = "0.3.6"
 anyhow = "1.0.102"
+authz-macros = { path = "../authz-macros" }
+inventory = "0.3"
+openfga-client = { version = "0.6.1", features = ["auth-middle", "tls-rustls", "tls-webpki-roots"] }
 
 [dev-dependencies]
 clickhouse = { version = "0.13.3", features = ["test-util"] }

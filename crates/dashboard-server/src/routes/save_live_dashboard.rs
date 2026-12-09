@@ -6,11 +6,14 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::authz::{authorized, declare_resource};
 use crate::{
     AppState,
     db::{self, message},
-    middleware::WorkspaceAdmin,
+    middleware::CurrentWorkspace,
 };
+
+declare_resource!(Workspace);
 
 // ============ Request/Response Types ============
 
@@ -27,9 +30,10 @@ pub struct SaveLiveDashboardResponse {
 
 // ============ Save Live Dashboard from Tool Call ============
 
+#[authorized(CanEdit)]
 pub async fn save_live_dashboard_from_tool_call(
     State(state): State<AppState>,
-    WorkspaceAdmin { workspace, .. }: WorkspaceAdmin,
+    CurrentWorkspace(workspace): CurrentWorkspace,
     Path(chat_id): Path<Uuid>,
     Json(req): Json<SaveLiveDashboardRequest>,
 ) -> Result<(StatusCode, Json<SaveLiveDashboardResponse>), SaveDashboardError> {
