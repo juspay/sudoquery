@@ -1,0 +1,22 @@
+{{- if .Values.service.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "{{ include "sudoquery-service.fullname" . }}-test-connection"
+  labels:
+    {{- include "sudoquery-service.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+spec:
+  containers:
+    - name: wget
+      image: busybox
+      command: ['wget']
+      # Requests the readiness probe's path: services need not serve `/`.
+      args:
+        - -T
+        - "10"
+        - -qO-
+        - {{ printf "http://%s:%v%s" (include "sudoquery-service.fullname" .) .Values.service.port (dig "httpGet" "path" "/" (.Values.readinessProbe | default dict)) | quote }}
+  restartPolicy: Never
+{{- end }}

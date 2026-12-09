@@ -1,0 +1,47 @@
+# Fixed resource name, independent of the release and chart names.
+fullnameOverride: events-collector
+
+image:
+  repository: events-collector
+  # This sets the pull policy for images.
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "dev"
+
+# events-collector listens on 0.0.0.0:3000 (SERVER_ADDR). The chart uses
+# service.port as the containerPort too, so it must match.
+service:
+  port: 3001
+
+# Routes are nested under /v1. /v1/health fetches Kafka metadata with a 5s
+# timeout and answers 503 when Kafka is unreachable, so the probe timeout must
+# exceed 5s (the Kubernetes default is 1s).
+livenessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  timeoutSeconds: 6
+readinessProbe:
+  httpGet:
+    path: /v1/health
+    port: http
+  timeoutSeconds: 6
+
+# No secrets are needed for /v1/events and /v1/events/batch. Only
+# /v1/events/authenticated needs TOKEN_PROVIDER (aws|gcp) and its KMS settings
+# (KMS_CIPHERTEXT, KMS_ENCRYPTION_CONTEXT, or GCP_KMS_*); put those in a Secret
+# and name it here.
+# envFromSecret: events-collector-secrets
+
+# Infra runs in docker-compose on the host, which pods reach as
+# host.docker.internal; `localhost` inside a pod is the pod itself.
+env:
+  RUST_LOG: info
+  # Overrides bootstrap.servers from cac.toml (localhost:19092). Uses the
+  # compose `k8s` listener; 19092 advertises localhost and fails from pods.
+  KAFKA_BOOTSTRAP_SERVERS: host.docker.internal:29092
+  # Optional overrides, left at the cac.toml values:
+  # KAFKA_TOPIC: "events.{org_id}.{workspace_id}"  # must match dashboard-server's WORKSPACE_TOPIC_TEMPLATE
+  # KAFKA_CLIENT_CONFIG: '{"message.timeout.ms":"5000"}'  # JSON map of extra librdkafka settings
+  # SERVER_ACCEPT_CORS: "true"
+  SERVER_ADDR: "0.0.0.0:3001"
