@@ -26,10 +26,10 @@ use super::{Http, Response, run_cases, select};
 
 const PACKAGE: &str = "hyper-analytics-dashboard-server";
 
-/// Length of the random tag [`unique_name`] appends.
+/// Length of the random tag [`unique_id`] appends.
 const TAG_LEN: usize = 6;
-/// Names no org or workspace can take, with the reason the server gives.
-const UNUSABLE_NAMES: [(&str, &str); 11] = [
+/// Ids no org or workspace can take, with the reason the server gives.
+const UNUSABLE_IDS: [(&str, &str); 11] = [
     ("Acme Corp", "invalid"),
     ("acme_corp", "invalid"),
     ("ACME", "invalid"),
@@ -289,16 +289,16 @@ async fn drop_workspace_databases(ctx: &Ctx) -> anyhow::Result<()> {
 }
 
 cases![Ctx:
-    org_creation_uses_the_name_as_id_and_adds_admin,
-    org_names_must_be_valid_and_unreserved,
-    org_names_stay_taken_after_deletion,
-    org_name_availability_requires_a_token,
-    org_rejects_client_supplied_id,
+    org_creation_uses_the_chosen_id_and_adds_admin,
+    org_ids_must_be_valid_and_unreserved,
+    org_ids_stay_taken_after_deletion,
+    org_id_availability_requires_a_token,
+    org_rejects_a_name,
     org_creation_requires_valid_token,
     workspace_creation_starts_pending,
-    workspace_names_must_be_valid_and_unreserved,
-    workspace_names_are_unique_across_orgs,
-    workspace_name_cannot_change,
+    workspace_ids_must_be_valid_and_unreserved,
+    workspace_ids_are_unique_across_orgs,
+    workspace_id_cannot_change,
     workspace_provisioning_creates_topic_database_user_and_data_stream,
     workspace_creation_requires_org_admin,
     workspace_creation_validates_org_header,
@@ -308,7 +308,7 @@ cases![Ctx:
     workspace_provisioning_staleness_ignores_workspace_edits,
     workspace_provisioning_superseded_attempt_records_nothing,
     workspace_provisioning_refuses_deleted_orgs,
-    workspace_rejects_client_supplied_id,
+    workspace_rejects_a_name,
     workspace_deletion_drops_topic_database_user_and_data_stream,
     workspace_deletion_and_provisioning_exclude_each_other,
     workspace_queries_target_the_workspace_database,
@@ -316,28 +316,27 @@ cases![Ctx:
 
 // ============ Organizations ============
 
-async fn org_creation_uses_the_name_as_id_and_adds_admin(ctx: &Ctx) -> anyhow::Result<()> {
+async fn org_creation_uses_the_chosen_id_and_adds_admin(ctx: &Ctx) -> anyhow::Result<()> {
     let user = ctx.user("Alice Admin");
     let token = ctx.token(&user);
-    let name = unique_name("acme-corp");
+    let id = unique_id("acme-corp");
 
     let response = ctx
-        .post("/organizations", Some(&token), &[], json!({ "name": name }))
+        .post("/organizations", Some(&token), &[], json!({ "id": id }))
         .await?;
     expect_status(&response, 201)?;
     let body = response.json()?;
     let org_id = str_field(&body, "id")?;
     ensure!(
-        org_id == name && body["name"] == name.as_str(),
-        "expected id and name {name:?}, got {body}"
+        org_id == id && body.get("name").is_none(),
+        "expected id {id:?} and no name, got {body}"
     );
 
-    let stored: String = sqlx::query_scalar("SELECT name FROM organizations WHERE id = $1")
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM organizations WHERE id = $1")
         .bind(org_id)
         .fetch_one(&ctx.pool)
-        .await
-        .context("organization row missing")?;
-    ensure!(stored == name, "stored name is {stored:?}");
+        .await?;
+    ensure!(stored == 1, "organization row missing");
 
     let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE keycloak_user_id = $1")
         .bind(&user.sub)
@@ -364,58 +363,58 @@ async fn org_creation_uses_the_name_as_id_and_adds_admin(ctx: &Ctx) -> anyhow::R
         .find(|org| org["id"] == org_id)
         .with_context(|| format!("{org_id} missing from /my/organizations: {mine}"))?;
     ensure!(
-        listed["access_level"] == "org_admin",
+        listed["access_level"] == "org_admin" && listed.get("name").is_none(),
         "unexpected listing {listed}"
     );
     Ok(())
 }
 
-/// Names are taken as typed: anything that is not already a valid id, or
-/// is reserved, is refused with nothing created, and the availability
-/// endpoint gives the same reason.
-async fn org_names_must_be_valid_and_unreserved(ctx: &Ctx) -> anyhow::Result<()> {
-    let token = ctx.token(&ctx.user("Name Tester"));
-    for (name, reason) in UNUSABLE_NAMES {
+/// Ids are taken as typed: anything that is not already a valid id, or is
+/// reserved, is refused with nothing created, and the availability endpoint
+/// gives the same reason.
+async fn org_ids_must_be_valid_and_unreserved(ctx: &Ctx) -> anyhow::Result<()> {
+    let token = ctx.token(&ctx.user("Id Tester"));
+    for (id, reason) in UNUSABLE_IDS {
         let response = ctx
-            .post("/organizations", Some(&token), &[], json!({ "name": name }))
+            .post("/organizations", Some(&token), &[], json!({ "id": id }))
             .await?;
-        expect_status(&response, 400).with_context(|| format!("creating {name:?}"))?;
-        expect_unavailable(ctx, &token, "/organizations/availability", name, reason).await?;
+        expect_status(&response, 400).with_context(|| format!("creating {id:?}"))?;
+        expect_unavailable(ctx, &token, "/organizations/availability", id, reason).await?;
     }
-    let names: Vec<String> = UNUSABLE_NAMES
+    let ids: Vec<String> = UNUSABLE_IDS
         .iter()
-        .map(|(name, _)| (*name).to_owned())
+        .map(|(id, _)| (*id).to_owned())
         .collect();
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM organizations WHERE name = ANY($1)")
-        .bind(&names)
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM organizations WHERE id = ANY($1)")
+        .bind(&ids)
         .fetch_one(&ctx.pool)
         .await?;
     ensure!(
         rows == 0,
-        "refused names still inserted {rows} organization(s)"
+        "refused ids still inserted {rows} organization(s)"
     );
     Ok(())
 }
 
-/// A name belongs to the first org that takes it, and a deleted org keeps
+/// An id belongs to the first org that takes it, and a deleted org keeps
 /// it: the soft-deleted row still holds the primary key.
-async fn org_names_stay_taken_after_deletion(ctx: &Ctx) -> anyhow::Result<()> {
+async fn org_ids_stay_taken_after_deletion(ctx: &Ctx) -> anyhow::Result<()> {
     let token = ctx.token(&ctx.user("Twin Maker"));
-    let name = unique_name("twin-org");
+    let id = unique_id("twin-org");
     let path = "/organizations/availability";
 
-    let answer = availability(ctx, &token, path, &name).await?;
+    let answer = availability(ctx, &token, path, &id).await?;
     ensure!(
-        answer == json!({ "name": name, "available": true }),
-        "fresh name not available: {answer}"
+        answer == json!({ "id": id, "available": true }),
+        "fresh id not available: {answer}"
     );
-    let org_id = create_org_named(ctx, &token, &name).await?;
-    expect_unavailable(ctx, &token, path, &name, "taken").await?;
+    let org_id = create_org_with_id(ctx, &token, &id).await?;
+    expect_unavailable(ctx, &token, path, &id, "taken").await?;
 
     let second = ctx
-        .post("/organizations", Some(&token), &[], json!({ "name": name }))
+        .post("/organizations", Some(&token), &[], json!({ "id": id }))
         .await?;
-    expect_status(&second, 409).context("creating a taken name")?;
+    expect_status(&second, 409).context("creating a taken id")?;
     ensure!(
         second.body.contains("already taken"),
         "409 does not say why: {}",
@@ -432,40 +431,39 @@ async fn org_names_stay_taken_after_deletion(ctx: &Ctx) -> anyhow::Result<()> {
         .await?;
     expect_status(&deleted, 204).context("deleting the organization")?;
     let again = ctx
-        .post("/organizations", Some(&token), &[], json!({ "name": name }))
+        .post("/organizations", Some(&token), &[], json!({ "id": id }))
         .await?;
-    expect_status(&again, 409).context("reusing a deleted organization's name")?;
-    expect_unavailable(ctx, &token, path, &name, "taken").await
+    expect_status(&again, 409).context("reusing a deleted organization's id")?;
+    expect_unavailable(ctx, &token, path, &id, "taken").await
 }
 
-async fn org_name_availability_requires_a_token(ctx: &Ctx) -> anyhow::Result<()> {
+async fn org_id_availability_requires_a_token(ctx: &Ctx) -> anyhow::Result<()> {
     for path in ["/organizations/availability", "/workspaces/availability"] {
-        let response = ctx.get(&format!("{path}?name=anything"), None, &[]).await?;
+        let response = ctx.get(&format!("{path}?id=anything"), None, &[]).await?;
         expect_status(&response, 401).with_context(|| path)?;
     }
     Ok(())
 }
 
-/// The name is the id, so a separate `id` field is refused, not ignored.
-async fn org_rejects_client_supplied_id(ctx: &Ctx) -> anyhow::Result<()> {
-    let token = ctx.token(&ctx.user("Id Picker"));
-    let name = unique_name("picked-id-org");
-    let response = ctx
-        .post(
-            "/organizations",
-            Some(&token),
-            &[],
-            json!({ "name": name, "id": "my-chosen-org" }),
-        )
-        .await?;
-    expect_client_error(&response)?;
+/// Organizations have no name apart from their id: a `name`, alone or next
+/// to an `id`, is refused rather than ignored.
+async fn org_rejects_a_name(ctx: &Ctx) -> anyhow::Result<()> {
+    let token = ctx.token(&ctx.user("Name Giver"));
+    let id = unique_id("named-org");
+    for body in [
+        json!({ "name": id }),
+        json!({ "id": id, "name": "Named Org" }),
+    ] {
+        let response = ctx
+            .post("/organizations", Some(&token), &[], body.clone())
+            .await?;
+        expect_client_error(&response).with_context(|| body.to_string())?;
+    }
 
-    let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM organizations WHERE id = 'my-chosen-org' OR id = $1",
-    )
-    .bind(&name)
-    .fetch_one(&ctx.pool)
-    .await?;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM organizations WHERE id = $1")
+        .bind(&id)
+        .fetch_one(&ctx.pool)
+        .await?;
     ensure!(
         rows == 0,
         "rejected request still inserted {rows} organization(s)"
@@ -475,7 +473,7 @@ async fn org_rejects_client_supplied_id(ctx: &Ctx) -> anyhow::Result<()> {
 
 async fn org_creation_requires_valid_token(ctx: &Ctx) -> anyhow::Result<()> {
     let user = ctx.user("Mallory");
-    let body = json!({ "name": "Unauthorized Org" });
+    let body = json!({ "id": "unauthorized-org" });
     let wrong_issuer = ctx
         .mock
         .token_with_issuer(&user, "http://127.0.0.1:1/realms/e2e");
@@ -493,7 +491,7 @@ async fn org_creation_requires_valid_token(ctx: &Ctx) -> anyhow::Result<()> {
     }
 
     let created: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM organizations WHERE name = 'Unauthorized Org')
+        "SELECT (SELECT count(*) FROM organizations WHERE id = 'unauthorized-org')
               + (SELECT count(*) FROM users WHERE keycloak_user_id = $1)",
     )
     .bind(&user.sub)
@@ -512,22 +510,22 @@ async fn workspace_creation_starts_pending(ctx: &Ctx) -> anyhow::Result<()> {
     let user = ctx.user("Paula Workspace");
     let token = ctx.token(&user);
     let org_id = create_org(ctx, &token, "workspace-home").await?;
-    let name = unique_name("web-shop");
+    let id = unique_id("web-shop");
 
     let response = ctx
         .post(
             "/workspaces",
             Some(&token),
             &[("X-Organization-Id", &org_id)],
-            json!({ "name": name }),
+            json!({ "id": id }),
         )
         .await?;
     expect_status(&response, 201)?;
     let body = response.json()?;
     let workspace_id = str_field(&body, "id")?;
     ensure!(
-        workspace_id == name
-            && body["name"] == name.as_str()
+        workspace_id == id
+            && body.get("name").is_none()
             && body["organization_id"] == org_id.as_str()
             && body["status"] == "PENDING",
         "unexpected workspace {body}"
@@ -655,24 +653,24 @@ async fn workspace_creation_requires_org_admin(ctx: &Ctx) -> anyhow::Result<()> 
     let owner = ctx.token(&ctx.user("Org Owner"));
     let org_id = create_org(ctx, &owner, "guarded-org").await?;
     let outsider = ctx.token(&ctx.user("Outsider"));
-    let name = unique_name("sneaky-workspace");
+    let id = unique_id("sneaky-workspace");
 
     let response = ctx
         .post(
             "/workspaces",
             Some(&outsider),
             &[("X-Organization-Id", &org_id)],
-            json!({ "name": name }),
+            json!({ "id": id }),
         )
         .await?;
     expect_status(&response, 403)?;
-    expect_no_workspace(ctx, &name).await
+    expect_no_workspace(ctx, &id).await
 }
 
 async fn workspace_creation_validates_org_header(ctx: &Ctx) -> anyhow::Result<()> {
     let token = ctx.token(&ctx.user("Header Tester"));
-    let name = unique_name("headerless-workspace");
-    let body = json!({ "name": name });
+    let id = unique_id("headerless-workspace");
+    let body = json!({ "id": id });
 
     for (label, headers, status) in [
         ("missing header", vec![], 400),
@@ -697,7 +695,7 @@ async fn workspace_creation_validates_org_header(ctx: &Ctx) -> anyhow::Result<()
             .await?;
         expect_status(&response, status).with_context(|| label)?;
     }
-    expect_no_workspace(ctx, &name).await
+    expect_no_workspace(ctx, &id).await
 }
 
 async fn workspace_provisioning_records_the_failed_step(ctx: &Ctx) -> anyhow::Result<()> {
@@ -1142,89 +1140,91 @@ async fn workspace_get(
     response.json()
 }
 
-/// Workspace names follow the org rules; the server's ClickHouse admin user
-/// is reserved too, since every workspace gets a ClickHouse user of its name.
-async fn workspace_names_must_be_valid_and_unreserved(ctx: &Ctx) -> anyhow::Result<()> {
-    let token = ctx.token(&ctx.user("Workspace Name Tester"));
-    let org_id = create_org(ctx, &token, "name-rules-org").await?;
+/// Workspace ids follow the org rules; the server's ClickHouse admin user is
+/// reserved too, since every workspace gets a ClickHouse user named after it.
+async fn workspace_ids_must_be_valid_and_unreserved(ctx: &Ctx) -> anyhow::Result<()> {
+    let token = ctx.token(&ctx.user("Workspace Id Tester"));
+    let org_id = create_org(ctx, &token, "id-rules-org").await?;
     let admin_user = ctx.clickhouse.user().to_owned();
-    // Only a valid name can be refused as reserved rather than invalid.
+    // Only a valid id can be refused as reserved rather than invalid.
     let admin_reason = is_valid_slug(&admin_user).then_some((admin_user.as_str(), "reserved"));
-    for (name, reason) in UNUSABLE_NAMES.into_iter().chain(admin_reason) {
+    for (id, reason) in UNUSABLE_IDS.into_iter().chain(admin_reason) {
         let response = ctx
             .post(
                 "/workspaces",
                 Some(&token),
                 &[("X-Organization-Id", &org_id)],
-                json!({ "name": name }),
+                json!({ "id": id }),
             )
             .await?;
-        expect_status(&response, 400).with_context(|| format!("creating {name:?}"))?;
-        expect_unavailable(ctx, &token, "/workspaces/availability", name, reason).await?;
-        expect_no_workspace(ctx, name).await?;
+        expect_status(&response, 400).with_context(|| format!("creating {id:?}"))?;
+        expect_unavailable(ctx, &token, "/workspaces/availability", id, reason).await?;
+        expect_no_workspace(ctx, id).await?;
     }
     Ok(())
 }
 
-/// Each workspace has its own ClickHouse database named after it, so a name
+/// Each workspace has its own ClickHouse database named after it, so an id
 /// used in one org is taken in every other.
-async fn workspace_names_are_unique_across_orgs(ctx: &Ctx) -> anyhow::Result<()> {
+async fn workspace_ids_are_unique_across_orgs(ctx: &Ctx) -> anyhow::Result<()> {
     let alice = ctx.token(&ctx.user("Alice Shop"));
     let bob = ctx.token(&ctx.user("Bob Shop"));
     let alice_org = create_org(ctx, &alice, "alice-org").await?;
     let bob_org = create_org(ctx, &bob, "bob-org").await?;
     let path = "/workspaces/availability";
 
-    let name = create_pending_workspace(ctx, &alice, &alice_org, "shared-shop").await?;
-    expect_unavailable(ctx, &bob, path, &name, "taken").await?;
+    let id = create_pending_workspace(ctx, &alice, &alice_org, "shared-shop").await?;
+    expect_unavailable(ctx, &bob, path, &id, "taken").await?;
     let response = ctx
         .post(
             "/workspaces",
             Some(&bob),
             &[("X-Organization-Id", &bob_org)],
-            json!({ "name": name }),
+            json!({ "id": id }),
         )
         .await?;
-    expect_status(&response, 409).context("taking another org's workspace name")?;
+    expect_status(&response, 409).context("taking another org's workspace id")?;
 
     let owner: Option<String> =
         sqlx::query_scalar("SELECT organization_id FROM workspaces WHERE id = $1")
-            .bind(&name)
+            .bind(&id)
             .fetch_one(&ctx.pool)
             .await?;
     ensure!(
         owner.as_deref() == Some(alice_org.as_str()),
-        "{name:?} now belongs to {owner:?}"
+        "{id:?} now belongs to {owner:?}"
     );
     Ok(())
 }
 
-/// The name is the id behind the workspace's database, topic and data
-/// stream, so PATCH refuses to change it.
-async fn workspace_name_cannot_change(ctx: &Ctx) -> anyhow::Result<()> {
+/// The id is behind the workspace's database, topic and data stream, so
+/// PATCH refuses to change it, and there is no name to change instead.
+async fn workspace_id_cannot_change(ctx: &Ctx) -> anyhow::Result<()> {
     let token = ctx.token(&ctx.user("Would Be Renamer"));
     let org_id = create_org(ctx, &token, "rename-org").await?;
-    let workspace_id = create_pending_workspace(ctx, &token, &org_id, "fixed-name").await?;
+    let workspace_id = create_pending_workspace(ctx, &token, &org_id, "fixed-id").await?;
     let headers = [
         ("X-Organization-Id", org_id.as_str()),
         ("X-Workspace-Id", workspace_id.as_str()),
     ];
 
-    let response = ctx
-        .http
-        .patch(
-            "/workspace",
-            Some(&token),
-            &headers,
-            json!({ "name": "renamed-workspace" }),
-        )
-        .await?;
-    expect_client_error(&response).context("renaming the workspace")?;
-    let name: String = sqlx::query_scalar("SELECT name FROM workspaces WHERE id = $1")
-        .bind(&workspace_id)
-        .fetch_one(&ctx.pool)
-        .await?;
-    ensure!(name == workspace_id, "workspace renamed to {name:?}");
+    for body in [
+        json!({ "id": "renamed-workspace" }),
+        json!({ "name": "renamed-workspace" }),
+    ] {
+        let response = ctx
+            .http
+            .patch("/workspace", Some(&token), &headers, body.clone())
+            .await?;
+        expect_client_error(&response).with_context(|| format!("PATCH /workspace {body}"))?;
+    }
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM workspaces WHERE id = $1 AND deleted_at IS NULL")
+            .bind(&workspace_id)
+            .fetch_one(&ctx.pool)
+            .await?;
+    ensure!(rows == 1, "workspace {workspace_id:?} is gone after PATCH");
+    expect_no_workspace(ctx, "renamed-workspace").await?;
 
     let response = ctx
         .http
@@ -1232,28 +1232,34 @@ async fn workspace_name_cannot_change(ctx: &Ctx) -> anyhow::Result<()> {
             "/organization",
             Some(&token),
             &[("X-Organization-Id", &org_id)],
-            json!({ "name": "renamed-org" }),
+            json!({ "id": "renamed-org" }),
         )
         .await?;
-    expect_client_error(&response).context("renaming the organization")
+    expect_client_error(&response).context("changing the organization")
 }
 
-async fn workspace_rejects_client_supplied_id(ctx: &Ctx) -> anyhow::Result<()> {
-    let token = ctx.token(&ctx.user("Workspace Id Picker"));
-    let org_id = create_org(ctx, &token, "id-picker-org").await?;
-    let name = unique_name("picked-id-workspace");
+/// Workspaces have no name apart from their id: a `name`, alone or next to
+/// an `id`, is refused rather than ignored.
+async fn workspace_rejects_a_name(ctx: &Ctx) -> anyhow::Result<()> {
+    let token = ctx.token(&ctx.user("Workspace Name Giver"));
+    let org_id = create_org(ctx, &token, "name-giver-org").await?;
+    let id = unique_id("named-workspace");
 
-    let response = ctx
-        .post(
-            "/workspaces",
-            Some(&token),
-            &[("X-Organization-Id", &org_id)],
-            json!({ "name": name, "id": "my-chosen-workspace" }),
-        )
-        .await?;
-    expect_client_error(&response)?;
-    expect_no_workspace(ctx, &name).await?;
-    expect_no_workspace(ctx, "my-chosen-workspace").await
+    for body in [
+        json!({ "name": id }),
+        json!({ "id": id, "name": "Named Workspace" }),
+    ] {
+        let response = ctx
+            .post(
+                "/workspaces",
+                Some(&token),
+                &[("X-Organization-Id", &org_id)],
+                body.clone(),
+            )
+            .await?;
+        expect_client_error(&response).with_context(|| body.to_string())?;
+    }
+    expect_no_workspace(ctx, &id).await
 }
 
 // ============ Helpers ============
@@ -1499,28 +1505,28 @@ async fn expect_no_workspace_database(ctx: &Ctx, workspace_id: &str) -> anyhow::
     Ok(())
 }
 
-/// Creates a workspace named [`unique_name`]`(base)`, which stays PENDING
-/// until it is provisioned; returns its id, which is its name.
+/// Creates a workspace with id [`unique_id`]`(base)`, which stays PENDING
+/// until it is provisioned; returns the id.
 async fn create_pending_workspace(
     ctx: &Ctx,
     token: &str,
     org_id: &str,
     base: &str,
 ) -> anyhow::Result<String> {
-    let name = unique_name(base);
+    let id = unique_id(base);
     let response = ctx
         .post(
             "/workspaces",
             Some(token),
             &[("X-Organization-Id", org_id)],
-            json!({ "name": name }),
+            json!({ "id": id }),
         )
         .await?;
-    expect_status(&response, 201).with_context(|| format!("creating workspace {name:?}"))?;
+    expect_status(&response, 201).with_context(|| format!("creating workspace {id:?}"))?;
     Ok(str_field(&response.json()?, "id")?.to_owned())
 }
 
-/// Creates a workspace named [`unique_name`]`(base)` and provisions it
+/// Creates a workspace with id [`unique_id`]`(base)` and provisions it
 /// through the admin API.
 async fn create_workspace(
     ctx: &Ctx,
@@ -1619,21 +1625,20 @@ async fn workspace_status(ctx: &Ctx, workspace_id: &str) -> anyhow::Result<Strin
     )
 }
 
-/// Creates an organization named [`unique_name`]`(base)`; returns its id.
+/// Creates an organization with id [`unique_id`]`(base)`; returns the id.
 async fn create_org(ctx: &Ctx, token: &str, base: &str) -> anyhow::Result<String> {
-    create_org_named(ctx, token, &unique_name(base)).await
+    create_org_with_id(ctx, token, &unique_id(base)).await
 }
 
-/// Creates an organization named exactly `name`; returns its id, which is
-/// `name`.
-async fn create_org_named(ctx: &Ctx, token: &str, name: &str) -> anyhow::Result<String> {
+/// Creates an organization with exactly `id`; returns it.
+async fn create_org_with_id(ctx: &Ctx, token: &str, id: &str) -> anyhow::Result<String> {
     let response = ctx
-        .post("/organizations", Some(token), &[], json!({ "name": name }))
+        .post("/organizations", Some(token), &[], json!({ "id": id }))
         .await?;
-    expect_status(&response, 201).with_context(|| format!("creating organization {name:?}"))?;
-    let id = str_field(&response.json()?, "id")?.to_owned();
-    ensure!(id == name, "organization {name:?} got id {id:?}");
-    Ok(id)
+    expect_status(&response, 201).with_context(|| format!("creating organization {id:?}"))?;
+    let created = str_field(&response.json()?, "id")?.to_owned();
+    ensure!(created == id, "organization {id:?} got id {created:?}");
+    Ok(created)
 }
 
 async fn org_role(ctx: &Ctx, sub: &str, org_id: &str) -> anyhow::Result<Option<String>> {
@@ -1664,50 +1669,51 @@ async fn workspace_role(
     .await?)
 }
 
-async fn expect_no_workspace(ctx: &Ctx, name: &str) -> anyhow::Result<()> {
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM workspaces WHERE name = $1")
-        .bind(name)
+async fn expect_no_workspace(ctx: &Ctx, id: &str) -> anyhow::Result<()> {
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM workspaces WHERE id = $1")
+        .bind(id)
         .fetch_one(&ctx.pool)
         .await?;
     ensure!(
         rows == 0,
-        "rejected request still inserted workspace {name:?}"
+        "rejected request still inserted workspace {id:?}"
     );
     Ok(())
 }
 
 /// `base` plus a random tag. Within a run the Postgres primary key refuses a
-/// repeated name; across runs ClickHouse, which unlike Postgres is shared,
-/// holds a database and user per workspace name. Keeps `base` (a valid name
-/// of at most 23 chars) recognisable in failures.
-fn unique_name(base: &str) -> String {
+/// repeated id; across runs ClickHouse, which unlike Postgres is shared,
+/// holds a database and user per workspace id. Keeps `base` (a valid id of
+/// at most 23 chars) recognisable in failures.
+fn unique_id(base: &str) -> String {
     let tag = &uuid::Uuid::new_v4().simple().to_string()[..TAG_LEN];
     format!("{base}-{tag}")
 }
 
-/// Asks `path` (an availability endpoint) about `name`.
-async fn availability(ctx: &Ctx, token: &str, path: &str, name: &str) -> anyhow::Result<Value> {
-    let url = format!("{path}?name={}", percent_encode(name));
+/// Asks `path` (an availability endpoint) about `id`.
+async fn availability(ctx: &Ctx, token: &str, path: &str, id: &str) -> anyhow::Result<Value> {
+    let url = format!("{path}?id={}", percent_encode(id));
     let response = ctx.get(&url, Some(token), &[]).await?;
     expect_status(&response, 200).with_context(|| url.clone())?;
     response.json()
 }
 
-/// `path` reports `name` unavailable for `reason`, with a message.
+/// `path` reports `id` unavailable for `reason`, with a message.
 async fn expect_unavailable(
     ctx: &Ctx,
     token: &str,
     path: &str,
-    name: &str,
+    id: &str,
     reason: &str,
 ) -> anyhow::Result<()> {
-    let answer = availability(ctx, token, path, name).await?;
+    let answer = availability(ctx, token, path, id).await?;
     ensure!(
-        answer["name"] == name
+        answer["id"] == id
+            && answer.get("name").is_none()
             && answer["available"] == false
             && answer["reason"] == reason
             && answer["message"].as_str().is_some_and(|m| !m.is_empty()),
-        "expected {name:?} to be {reason} at {path}, got {answer}"
+        "expected {id:?} to be {reason} at {path}, got {answer}"
     );
     Ok(())
 }

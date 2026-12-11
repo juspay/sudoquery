@@ -8,7 +8,6 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { useToast } from '../../contexts/ToastContext';
 import { workspaceService } from '../../services/workspaceService';
 import { CopyableId } from '../shared/CopyableId';
-import { NameAndId } from './NameAndId';
 import { colorInk, colorCream2, colorBluePale, fontFamilyMono } from '../../theme/tokens';
 
 interface TimezoneOption {
@@ -139,11 +138,10 @@ export function WorkspaceSettingsForm() {
       {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 520 }}>
-        <NameAndId
-          noun="Workspace"
-          name={currentWorkspace.name}
-          id={currentWorkspace.id}
-          usage="in API calls and the SDK"
+        <CopyableId
+          label="Workspace name"
+          value={currentWorkspace.id}
+          helperText="Also the workspace's ID in API calls and the SDK, so it can't be changed."
         />
 
         <Autocomplete

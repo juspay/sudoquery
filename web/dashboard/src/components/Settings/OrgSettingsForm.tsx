@@ -1,6 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import { useOrganization } from '../../contexts/OrganizationContext';
-import { NameAndId } from './NameAndId';
+import { CopyableId } from '../shared/CopyableId';
 import { colorInk, colorCream2 } from '../../theme/tokens';
 
 export function OrgSettingsForm() {
@@ -15,11 +15,10 @@ export function OrgSettingsForm() {
       </Typography>
 
       <Box sx={{ maxWidth: 480 }}>
-        <NameAndId
-          noun="Organization"
-          name={currentOrganization.name}
-          id={currentOrganization.id}
-          usage="in API calls and the SDK"
+        <CopyableId
+          label="Organization name"
+          value={currentOrganization.id}
+          helperText="Also the organization's ID in API calls and the SDK, so it can't be changed."
         />
       </Box>
     </Box>

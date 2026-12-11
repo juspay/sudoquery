@@ -19,9 +19,9 @@ const MAX_LENGTH = 30;
 export const RESOURCE_NAME_RULE =
   '3–30 lowercase letters, digits or hyphens, starting with a letter';
 
-/** The server's answer to "can I create an organization/workspace with this name?". */
+/** The server's answer to "can I create an organization/workspace with this id?". */
 export interface NameAvailability {
-  name: string;
+  id: string;
   available: boolean;
   reason?: 'invalid' | 'reserved' | 'taken';
   message?: string;

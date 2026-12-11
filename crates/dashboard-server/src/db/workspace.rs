@@ -28,7 +28,6 @@ pub enum WorkspaceStatus {
 pub struct Workspace {
     pub id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub name: String,
     pub timezone: Option<String>,
     pub status: WorkspaceStatus,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -50,14 +49,12 @@ pub struct WorkspaceToken {
 pub struct WorkspaceWithToken {
     pub id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub name: String,
     pub status: WorkspaceStatus,
     pub workspace_token: Uuid,
     pub created_at: DateTime<Utc>,
 }
 
-/// Inserts a PENDING workspace whose id and name are both `id`, with its
-/// default token.
+/// Inserts a PENDING workspace with `id`, and its default token.
 ///
 /// # Errors
 /// A unique violation ([`super::is_unique_violation`]) when the id is taken.
@@ -73,13 +70,12 @@ pub async fn create_workspace(
 
     sqlx::query(
         r#"
-        INSERT INTO workspaces (id, organization_id, name, status)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO workspaces (id, organization_id, status)
+        VALUES ($1, $2, $3)
         "#,
     )
     .bind(id)
     .bind(organization_id)
-    .bind(id.as_ref())
     .bind(WorkspaceStatus::Pending)
     .execute(&mut *tx)
     .await?;
@@ -101,7 +97,6 @@ pub async fn create_workspace(
     Ok(WorkspaceWithToken {
         id: id.clone(),
         organization_id: organization_id.cloned(),
-        name: id.to_string(),
         status: WorkspaceStatus::Pending,
         workspace_token,
         created_at: Utc::now(),
@@ -124,7 +119,7 @@ pub async fn get_workspace_by_id(
 ) -> Result<Option<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE id = $1 AND deleted_at IS NULL
         "#,
@@ -141,7 +136,7 @@ pub async fn get_workspace_by_id_and_organization(
 ) -> Result<Option<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
         "#,
@@ -158,7 +153,7 @@ pub async fn list_workspaces_by_organization(
 ) -> Result<Vec<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE organization_id = $1 AND deleted_at IS NULL
         ORDER BY created_at DESC
@@ -178,7 +173,7 @@ pub async fn list_user_workspaces_in_organization(
 ) -> Result<Vec<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT DISTINCT p.id, p.organization_id, p.name, p.timezone, p.status, p.deleted_at, p.created_at, p.updated_at
+        SELECT DISTINCT p.id, p.organization_id, p.timezone, p.status, p.deleted_at, p.created_at, p.updated_at
         FROM workspaces p
         WHERE p.organization_id = $1
           AND p.deleted_at IS NULL
@@ -419,7 +414,6 @@ pub async fn start_deleting(
 pub struct WorkspaceWithTokenRow {
     pub workspace_id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub workspace_name: String,
     pub workspace_deleted_at: Option<DateTime<Utc>>,
     pub workspace_created_at: DateTime<Utc>,
     pub workspace_updated_at: DateTime<Utc>,
@@ -439,7 +433,6 @@ pub async fn get_workspace_by_token(
         SELECT
             p.id AS workspace_id,
             p.organization_id,
-            p.name AS workspace_name,
             p.deleted_at AS workspace_deleted_at,
             p.created_at AS workspace_created_at,
             p.updated_at AS workspace_updated_at,

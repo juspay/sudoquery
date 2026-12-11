@@ -634,7 +634,7 @@ function DestinationForm({
           }}
           sx={{ alignSelf: 'flex-start', textTransform: 'none' }}
         >
-          Use {currentOrganization.name} / {currentWorkspace.name}
+          Use {currentOrganization.id} / {currentWorkspace.id}
         </Button>
       )}
       <TextField

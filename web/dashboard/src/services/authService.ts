@@ -35,7 +35,6 @@ interface TokenResponse {
 interface Workspace {
   id: string;
   realm_id: string;
-  name: string;
   workspace_token?: string;
   created_at: string;
 }
@@ -264,8 +263,8 @@ const adminService = {
     await apiClient.delete(`/users/${userId}`);
   },
 
-  async createWorkspace(name: string): Promise<Workspace> {
-    return apiClient.post('/workspaces', { name });
+  async createWorkspace(id: string): Promise<Workspace> {
+    return apiClient.post('/workspaces', { id });
   },
 
   async listWorkspaces(): Promise<Workspace[]> {

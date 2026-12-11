@@ -10,7 +10,6 @@ pub struct Model {
     // the authoritative typed boundary for slugs.
     #[sea_orm(primary_key, auto_increment = false)]
     pub id: String,
-    pub name: String,
     pub deleted_at: Option<DateTimeWithTimeZone>,
     pub created_at: DateTimeWithTimeZone,
     pub updated_at: DateTimeWithTimeZone,

@@ -7,26 +7,24 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Organization {
     pub id: OrgId,
-    pub name: String,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-/// Inserts an organization whose id and name are both `id`.
+/// Inserts an organization with `id`.
 ///
 /// # Errors
 /// A unique violation ([`super::is_unique_violation`]) when the id is taken.
 pub async fn create_organization(pool: &PgPool, id: &OrgId) -> Result<Organization, sqlx::Error> {
     sqlx::query_as::<_, Organization>(
         r#"
-        INSERT INTO organizations (id, name)
-        VALUES ($1, $2)
-        RETURNING id, name, deleted_at, created_at, updated_at
+        INSERT INTO organizations (id)
+        VALUES ($1)
+        RETURNING id, deleted_at, created_at, updated_at
         "#,
     )
     .bind(id)
-    .bind(id.as_ref())
     .fetch_one(pool)
     .await
 }
@@ -46,7 +44,7 @@ pub async fn get_organization_by_id(
 ) -> Result<Option<Organization>, sqlx::Error> {
     sqlx::query_as::<_, Organization>(
         r#"
-        SELECT id, name, deleted_at, created_at, updated_at
+        SELECT id, deleted_at, created_at, updated_at
         FROM organizations
         WHERE id = $1 AND deleted_at IS NULL
         "#,
@@ -74,7 +72,7 @@ pub async fn soft_delete_organization(pool: &PgPool, id: &OrgId) -> Result<(), s
 pub async fn list_active_organizations(pool: &PgPool) -> Result<Vec<Organization>, sqlx::Error> {
     sqlx::query_as::<_, Organization>(
         r#"
-        SELECT id, name, deleted_at, created_at, updated_at
+        SELECT id, deleted_at, created_at, updated_at
         FROM organizations
         WHERE deleted_at IS NULL
         ORDER BY created_at DESC
@@ -99,7 +97,6 @@ pub async fn list_user_organizations(
         r#"
         SELECT DISTINCT ON (o.id)
             o.id,
-            o.name,
             o.deleted_at,
             o.created_at,
             o.updated_at,

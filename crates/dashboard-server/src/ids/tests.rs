@@ -1,21 +1,21 @@
 use super::*;
 
 #[test]
-fn valid_names_become_ids_unchanged() {
-    for name in ["acme", "acme-corp", "web-shop-2", "abc"] {
-        assert_eq!(parse_org_name(name).map(String::from).as_deref(), Ok(name));
+fn valid_ids_pass_unchanged() {
+    for id in ["acme", "acme-corp", "web-shop-2", "abc"] {
+        assert_eq!(parse_org_id(id).map(String::from).as_deref(), Ok(id));
         assert_eq!(
-            parse_workspace_name(name, "default")
+            parse_workspace_id(id, "default")
                 .map(String::from)
                 .as_deref(),
-            Ok(name)
+            Ok(id)
         );
     }
 }
 
 #[test]
-fn names_are_not_rewritten_into_slugs() {
-    for name in [
+fn ids_are_not_rewritten_into_slugs() {
+    for id in [
         "Acme Corp",
         "acme corp",
         " acme",
@@ -25,21 +25,21 @@ fn names_are_not_rewritten_into_slugs() {
         "ab",
         "9lives",
     ] {
-        assert_eq!(parse_org_name(name), Err(Unavailable::Invalid), "{name:?}");
+        assert_eq!(parse_org_id(id), Err(Unavailable::Invalid), "{id:?}");
         assert_eq!(
-            parse_workspace_name(name, "default"),
+            parse_workspace_id(id, "default"),
             Err(Unavailable::Invalid),
-            "{name:?}"
+            "{id:?}"
         );
     }
 }
 
 #[test]
-fn clickhouse_names_are_reserved() {
-    for name in ["default", "system"] {
-        assert_eq!(parse_org_name(name), Err(Unavailable::Reserved));
+fn clickhouse_names_are_reserved_ids() {
+    for id in ["default", "system"] {
+        assert_eq!(parse_org_id(id), Err(Unavailable::Reserved));
         assert_eq!(
-            parse_workspace_name(name, "ch-admin"),
+            parse_workspace_id(id, "ch-admin"),
             Err(Unavailable::Reserved)
         );
     }
@@ -48,11 +48,11 @@ fn clickhouse_names_are_reserved() {
 #[test]
 fn the_clickhouse_admin_user_is_reserved_for_workspaces() {
     assert_eq!(
-        parse_workspace_name("ch-admin", "ch-admin"),
+        parse_workspace_id("ch-admin", "ch-admin"),
         Err(Unavailable::Reserved)
     );
-    // Orgs get no ClickHouse user, so the name stays usable for them.
-    assert!(parse_org_name("ch-admin").is_ok());
+    // Orgs get no ClickHouse user, so the id stays usable for them.
+    assert!(parse_org_id("ch-admin").is_ok());
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn messages_name_the_kind_and_the_name() {
 #[test]
 fn availability_serializes_reason_only_when_unavailable() {
     let ok = serde_json::to_value(Availability::available("shop".into())).unwrap();
-    assert_eq!(ok, serde_json::json!({ "name": "shop", "available": true }));
+    assert_eq!(ok, serde_json::json!({ "id": "shop", "available": true }));
 
     let taken = serde_json::to_value(Availability::unavailable(
         Kind::Workspace,

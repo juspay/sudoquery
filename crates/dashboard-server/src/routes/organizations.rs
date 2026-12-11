@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::{
     AppState,
     db::{self, OrgRole},
+    ids::{self, Availability, IdQuery, Kind, Unavailable},
     middleware::{AuthError, AuthUser, OrgAdmin, OrgContext},
-    names::{self, Availability, Kind, Unavailable},
 };
 
 // ============ Create Organization ============
@@ -18,28 +18,27 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateOrganizationRequest {
-    pub name: String,
+    pub id: String,
 }
 
 #[derive(Serialize)]
 pub struct OrganizationResponse {
     pub id: String,
-    pub name: String,
     pub created_at: String,
 }
 
-/// Creates an organization whose id is exactly `name`; see [`names`].
+/// Creates an organization whose id is exactly the requested one; see [`ids`].
 pub async fn create_organization(
     State(state): State<AppState>,
     AuthUser { user, .. }: AuthUser,
     Json(req): Json<CreateOrganizationRequest>,
 ) -> Result<(StatusCode, Json<OrganizationResponse>), OrganizationError> {
-    let unavailable = |reason| OrganizationError::NameUnavailable {
+    let unavailable = |reason| OrganizationError::IdUnavailable {
         reason,
-        name: req.name.clone(),
+        id: req.id.clone(),
     };
-    let id = names::parse_org_name(&req.name).map_err(unavailable)?;
-    // The primary key is the real check: it also catches a name taken
+    let id = ids::parse_org_id(&req.id).map_err(unavailable)?;
+    // The primary key is the real check: it also catches an id taken
     // between an availability check and this request.
     let org = db::create_organization(&state.db_pool, &id)
         .await
@@ -60,31 +59,25 @@ pub async fn create_organization(
         StatusCode::CREATED,
         Json(OrganizationResponse {
             id: org.id.to_string(),
-            name: org.name,
             created_at: org.created_at.to_rfc3339(),
         }),
     ))
 }
 
-// ============ Check Organization Name ============
+// ============ Check Organization ID ============
 
-#[derive(Deserialize)]
-pub struct NameQuery {
-    pub name: String,
-}
-
-/// Whether `name` can be used for a new organization.
-pub async fn check_organization_name(
+/// Whether `id` can be used for a new organization.
+pub async fn check_organization_id(
     State(state): State<AppState>,
     _: AuthUser,
-    Query(NameQuery { name }): Query<NameQuery>,
+    Query(IdQuery { id: requested }): Query<IdQuery>,
 ) -> Result<Json<Availability>, OrganizationError> {
-    let id = match names::parse_org_name(&name) {
+    let id = match ids::parse_org_id(&requested) {
         Ok(id) => id,
         Err(reason) => {
             return Ok(Json(Availability::unavailable(
                 Kind::Organization,
-                name,
+                requested,
                 reason,
             )));
         }
@@ -93,9 +86,9 @@ pub async fn check_organization_name(
         .await
         .map_err(|e| OrganizationError::Database(e.to_string()))?;
     Ok(Json(if taken {
-        Availability::unavailable(Kind::Organization, name, Unavailable::Taken)
+        Availability::unavailable(Kind::Organization, requested, Unavailable::Taken)
     } else {
-        Availability::available(name)
+        Availability::available(requested)
     }))
 }
 
@@ -115,7 +108,6 @@ pub async fn delete_organization(
 #[derive(Serialize)]
 pub struct MyOrganizationResponse {
     pub id: String,
-    pub name: String,
     pub created_at: String,
     pub access_level: String,
 }
@@ -132,7 +124,6 @@ pub async fn list_my_organizations(
         .into_iter()
         .map(|o| MyOrganizationResponse {
             id: o.organization.id.to_string(),
-            name: o.organization.name,
             created_at: o.organization.created_at.to_rfc3339(),
             access_level: o.access_level,
         })
@@ -154,7 +145,6 @@ pub async fn get_organization(
 
     Ok(Json(OrganizationResponse {
         id: organization.id.to_string(),
-        name: organization.name,
         created_at: organization.created_at.to_rfc3339(),
     }))
 }
@@ -300,8 +290,8 @@ pub enum OrganizationError {
     InvalidRole,
     #[error("Cannot remove yourself")]
     CannotRemoveSelf,
-    #[error("Organization name {name:?} is unavailable: {reason:?}")]
-    NameUnavailable { reason: Unavailable, name: String },
+    #[error("Organization id {id:?} is unavailable: {reason:?}")]
+    IdUnavailable { reason: Unavailable, id: String },
     #[error("Database error: {0}")]
     Database(String),
     #[error("Auth error: {0}")]
@@ -324,8 +314,8 @@ impl axum::response::IntoResponse for OrganizationError {
                 StatusCode::BAD_REQUEST,
                 "Cannot remove yourself".to_string(),
             ),
-            OrganizationError::NameUnavailable { reason, name } => {
-                (reason.status(), reason.message(Kind::Organization, &name))
+            OrganizationError::IdUnavailable { reason, id } => {
+                (reason.status(), reason.message(Kind::Organization, &id))
             }
             OrganizationError::Database(e) => {
                 tracing::error!("Database error: {}", e);

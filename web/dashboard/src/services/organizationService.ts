@@ -8,8 +8,8 @@ type AccessLevel =
   | 'workspace_workspace_user';
 
 export interface Organization {
+  /** Chosen by its creator; also what the UI shows as its name. */
   id: string;
-  name: string;
   created_at: string;
   /** How the current user has access to this organization */
   access_level?: AccessLevel;
@@ -23,7 +23,7 @@ interface OrgMember {
 }
 
 interface CreateOrganizationRequest {
-  name: string;
+  id: string;
 }
 
 interface AddOrgMemberRequest {
@@ -41,11 +41,11 @@ export const organizationService = {
   },
 
   /**
-   * Whether `name` can be used for a new organization. The name is also the
-   * organization's id, so it must follow the id rule and be unused.
+   * Whether `id` can be used for a new organization: it must follow the id
+   * rule and never have been used.
    */
-  async checkAvailability(name: string): Promise<NameAvailability> {
-    return apiClient.get('/organizations/availability', { name });
+  async checkAvailability(id: string): Promise<NameAvailability> {
+    return apiClient.get('/organizations/availability', { id });
   },
 
   /**

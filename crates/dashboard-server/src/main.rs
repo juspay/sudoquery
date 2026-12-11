@@ -15,10 +15,10 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 mod clickhouse;
 mod db;
 mod entities;
+mod ids;
 mod keycloak;
 mod middleware;
 mod models;
-mod names;
 mod opensearch;
 mod provisioning;
 mod routes;
@@ -460,7 +460,7 @@ async fn main() {
         )
         .route(
             "/organizations/availability",
-            get(routes::organizations::check_organization_name),
+            get(routes::organizations::check_organization_id),
         )
         .route(
             "/organization",
@@ -504,7 +504,7 @@ async fn main() {
         .route("/workspaces", get(routes::workspaces::list_workspaces))
         .route(
             "/workspaces/availability",
-            get(routes::workspaces::check_workspace_name),
+            get(routes::workspaces::check_workspace_id),
         )
         .route("/workspace", get(routes::workspaces::get_workspace))
         .route("/workspace", patch(routes::workspaces::update_workspace))

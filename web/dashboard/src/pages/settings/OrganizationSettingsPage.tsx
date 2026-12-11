@@ -191,7 +191,7 @@ export default function OrganizationSettingsPage() {
     setIsDeleting(true);
     try {
       await organizationService.delete(currentOrganization.id);
-      showSuccess(`Organization ${currentOrganization.name} deleted.`);
+      showSuccess(`Organization ${currentOrganization.id} deleted.`);
       setCurrentOrganization(null);
       await refreshOrganizations();
       closeDeleteDialog();
@@ -220,7 +220,7 @@ export default function OrganizationSettingsPage() {
     <Box sx={{ p: { xs: 2, sm: 4, md: 6 }, maxWidth: 860, mx: 'auto' }}>
       <PageHeader
         title="Organization Settings"
-        description={`Manage settings for ${currentOrganization.name}.`}
+        description={`Manage settings for ${currentOrganization.id}.`}
       />
 
       <OrgSettingsForm />
@@ -354,7 +354,7 @@ export default function OrganizationSettingsPage() {
         </DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: 'text.secondary', lineHeight: 1.6 }}>
-            Are you sure you want to delete "{currentOrganization?.name}"? This will permanently delete this organization, all of its workspaces, and all collected analytics data. This action cannot be undone.
+            Are you sure you want to delete "{currentOrganization?.id}"? This will permanently delete this organization, all of its workspaces, and all collected analytics data. This action cannot be undone.
           </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
@@ -378,7 +378,7 @@ export default function OrganizationSettingsPage() {
         <DialogTitle>
           Invite Member
           <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
-            To Organization: {currentOrganization?.name}
+            To Organization: {currentOrganization?.id}
           </Typography>
         </DialogTitle>
         <DialogContent>

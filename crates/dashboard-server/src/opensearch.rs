@@ -1453,7 +1453,6 @@ mod tests {
         let mut workspace = db::Workspace {
             id: canonical_event::WorkspaceId::try_from("acme-corp-shop".to_string()).unwrap(),
             organization_id: Some(organization.clone()),
-            name: "shop".into(),
             timezone: None,
             status: db::WorkspaceStatus::Active,
             deleted_at: None,

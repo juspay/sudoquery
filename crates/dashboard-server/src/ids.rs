@@ -1,23 +1,23 @@
-//! Validation of user-chosen org and workspace names.
+//! Validation of user-chosen org and workspace ids.
 //!
-//! An org's or workspace's id is exactly the name its creator typed: there is
-//! no slugifying and no random suffix. A name is accepted when it is a valid
-//! slug ([`canonical_event::is_valid_slug`]), is not reserved, and no org (or
-//! workspace) has ever used it. The first two are checked here; the last
-//! needs the database, so callers check it there.
+//! An org's or workspace's id is exactly what its creator typed: there is no
+//! slugifying, no random suffix and no separate display name. An id is
+//! accepted when it is a valid slug ([`canonical_event::is_valid_slug`]), is
+//! not reserved, and no org (or workspace) has ever used it. The first two are
+//! checked here; the last needs the database, so callers check it there.
 
 use axum::http::StatusCode;
 use canonical_event::{OrgId, WorkspaceId};
 use serde::Serialize;
 
-/// Names no org or workspace may take. A workspace's ClickHouse database and
+/// Ids no org or workspace may take. A workspace's ClickHouse database and
 /// ClickHouse user are both named after its id, and deleting the workspace
 /// drops them, so a workspace called `default` or `system` would take over
-/// (and later drop) ClickHouse's own. Orgs share the list so that one name is
+/// (and later drop) ClickHouse's own. Orgs share the list so that one id is
 /// either usable everywhere or nowhere.
-const RESERVED_NAMES: &[&str] = &["default", "system"];
+const RESERVED_IDS: &[&str] = &["default", "system"];
 
-/// Why a name cannot be used.
+/// Why an id cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unavailable {
@@ -29,7 +29,7 @@ pub enum Unavailable {
     Taken,
 }
 
-/// What is being named, for messages.
+/// What is being created, for messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Organization,
@@ -46,8 +46,9 @@ impl Kind {
 }
 
 impl Unavailable {
-    /// A message for the person who typed `name`.
-    pub fn message(self, kind: Kind, name: &str) -> String {
+    /// A message for the person who typed `id`. It says "name" because the
+    /// dashboard asks people for a name, which becomes the id.
+    pub fn message(self, kind: Kind, id: &str) -> String {
         let noun = kind.noun();
         match self {
             Self::Invalid => format!(
@@ -55,12 +56,12 @@ impl Unavailable {
                  starting with a letter and ending with a letter or digit",
                 capitalize(noun)
             ),
-            Self::Reserved => format!("\"{name}\" is reserved; choose another {noun} name"),
-            Self::Taken => format!("The {noun} name \"{name}\" is already taken"),
+            Self::Reserved => format!("\"{id}\" is reserved; choose another {noun} name"),
+            Self::Taken => format!("The {noun} name \"{id}\" is already taken"),
         }
     }
 
-    /// 409 when someone else has the name, 400 when nobody can have it.
+    /// 409 when someone else has the id, 400 when nobody can have it.
     pub fn status(self) -> StatusCode {
         match self {
             Self::Taken => StatusCode::CONFLICT,
@@ -69,31 +70,31 @@ impl Unavailable {
     }
 }
 
-/// Checks `name` as a new organization's id.
-pub fn parse_org_name(name: &str) -> Result<OrgId, Unavailable> {
-    let id: OrgId = name.parse().map_err(|_| Unavailable::Invalid)?;
-    if is_reserved(name, None) {
+/// Checks `id` for a new organization.
+pub fn parse_org_id(id: &str) -> Result<OrgId, Unavailable> {
+    let parsed: OrgId = id.parse().map_err(|_| Unavailable::Invalid)?;
+    if is_reserved(id, None) {
         return Err(Unavailable::Reserved);
     }
-    Ok(id)
+    Ok(parsed)
 }
 
-/// Checks `name` as a new workspace's id. `clickhouse_admin_user` is the
-/// account dashboard-server runs DDL as; a workspace user with that name
-/// would be the admin itself.
-pub fn parse_workspace_name(
-    name: &str,
+/// Checks `id` for a new workspace. `clickhouse_admin_user` is the account
+/// dashboard-server runs DDL as; a workspace user with that name would be
+/// the admin itself.
+pub fn parse_workspace_id(
+    id: &str,
     clickhouse_admin_user: &str,
 ) -> Result<WorkspaceId, Unavailable> {
-    let id: WorkspaceId = name.parse().map_err(|_| Unavailable::Invalid)?;
-    if is_reserved(name, Some(clickhouse_admin_user)) {
+    let parsed: WorkspaceId = id.parse().map_err(|_| Unavailable::Invalid)?;
+    if is_reserved(id, Some(clickhouse_admin_user)) {
         return Err(Unavailable::Reserved);
     }
-    Ok(id)
+    Ok(parsed)
 }
 
-fn is_reserved(name: &str, also: Option<&str>) -> bool {
-    RESERVED_NAMES.contains(&name) || also == Some(name)
+fn is_reserved(id: &str, also: Option<&str>) -> bool {
+    RESERVED_IDS.contains(&id) || also == Some(id)
 }
 
 fn capitalize(word: &str) -> String {
@@ -103,11 +104,17 @@ fn capitalize(word: &str) -> String {
     })
 }
 
-/// The answer to "can I use this name?", as the availability endpoints
+/// The `?id=` query of the availability endpoints.
+#[derive(Debug, serde::Deserialize)]
+pub struct IdQuery {
+    pub id: String,
+}
+
+/// The answer to "can I use this id?", as the availability endpoints
 /// return it.
 #[derive(Debug, Serialize)]
 pub struct Availability {
-    pub name: String,
+    pub id: String,
     pub available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<Unavailable>,
@@ -116,19 +123,19 @@ pub struct Availability {
 }
 
 impl Availability {
-    pub fn available(name: String) -> Self {
+    pub fn available(id: String) -> Self {
         Self {
-            name,
+            id,
             available: true,
             reason: None,
             message: None,
         }
     }
 
-    pub fn unavailable(kind: Kind, name: String, reason: Unavailable) -> Self {
-        let message = reason.message(kind, &name);
+    pub fn unavailable(kind: Kind, id: String, reason: Unavailable) -> Self {
+        let message = reason.message(kind, &id);
         Self {
-            name,
+            id,
             available: false,
             reason: Some(reason),
             message: Some(message),

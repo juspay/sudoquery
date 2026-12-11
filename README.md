@@ -193,11 +193,11 @@ Collector endpoints (all under `/v1`):
 | `GET /health` | Kafka and auth health |
 
 The `x-org-id` and `x-workspace-id` headers must match the ids in the events.
-An org's or workspace's id is the name picked when creating it: 3–30
-lowercase letters, digits and `-`, starting with a letter and ending with a
-letter or digit. Names are checked for availability (workspace names are
-unique across all orgs), `default` and `system` are reserved, and a name can't
-be changed or reused after deletion.
+An org's or workspace's id is picked when creating it, and there is no
+separate display name: 3–30 lowercase letters, digits and `-`, starting with a
+letter and ending with a letter or digit. Ids are checked for availability
+(workspace ids are unique across all orgs), `default` and `system` are
+reserved, and an id can't be changed or reused after deletion.
 
 The events then appear in the dashboard's Chat, Discover, Sessions and SQL
 console.

@@ -7,10 +7,9 @@ export interface Invitation {
   status: 'pending' | 'accepted' | 'revoked';
   created_at: string;
   expires_at?: string;
-  organization_id?: string;
-  organization_name?: string;
-  workspace_id?: string | null;
-  workspace_name?: string | null;
+  invitation_type: 'organization' | 'workspace';
+  /** The id of the organization or workspace the invitation is for. */
+  target_id: string;
   invited_by?: {
     id: string;
     username: string;

@@ -8,9 +8,9 @@ import type { NameAvailability } from '../utils/resourceName';
 export type WorkspaceStatus = 'PENDING' | 'CREATING' | 'ERRORED' | 'ACTIVE' | 'DELETING';
 
 export interface Workspace {
+  /** Chosen by its creator; also what the UI shows as its name. */
   id: string;
   organization_id: string | null;
-  name: string;
   status: WorkspaceStatus;
   workspace_token?: string;
   timezone?: string;
@@ -18,10 +18,10 @@ export interface Workspace {
 }
 
 interface CreateWorkspaceRequest {
-  name: string;
+  id: string;
 }
 
-/** The name is also the workspace's id, so it can't change; only the timezone can. */
+/** The id can't change; only the timezone can. */
 interface UpdateWorkspaceRequest {
   timezone: string;
 }
@@ -64,12 +64,11 @@ export const workspaceService = {
   },
 
   /**
-   * Whether `name` can be used for a new workspace. The name is also the
-   * workspace's id, so it must follow the id rule and be unused in every
-   * organization.
+   * Whether `id` can be used for a new workspace: it must follow the id rule
+   * and never have been used, in any organization.
    */
-  async checkAvailability(name: string): Promise<NameAvailability> {
-    return apiClient.get('/workspaces/availability', { name });
+  async checkAvailability(id: string): Promise<NameAvailability> {
+    return apiClient.get('/workspaces/availability', { id });
   },
 
   async list(organizationId: string): Promise<Workspace[]> {

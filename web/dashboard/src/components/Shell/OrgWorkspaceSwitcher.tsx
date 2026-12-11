@@ -38,21 +38,21 @@ import { CreateWorkspaceDialog } from '../Organization/CreateWorkspaceDialog';
 import { WorkspaceStatusChip } from './WorkspaceStatus';
 import type { WorkspaceStatus } from '../../services/workspaceService';
 
-// Get initials from name (max 2 characters)
-function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/);
+// Initials from an id such as `acme-corp` (max 2 characters)
+function getInitials(id: string): string {
+  const words = id.trim().split(/[\s-]+/).filter(Boolean);
   if (words.length === 1) {
     return words[0].slice(0, 2).toUpperCase();
   }
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-// Get a consistent color for an org based on name
-function getOrgColor(name: string): string {
+// Get a consistent color for an org based on its id
+function getOrgColor(id: string): string {
   const colors = ['#A5402C', '#4287f5', '#2AA99E', '#6B7280', '#8B5A2B', '#4A5568'];
   let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  for (let i = 0; i < id.length; i++) {
+    hash = id.charCodeAt(i) + ((hash << 5) - hash);
   }
   return colors[Math.abs(hash) % colors.length];
 }
@@ -106,14 +106,13 @@ function CopyIdButton({ id, label }: CopyIdButtonProps) {
 
 interface OrgItemProps {
   id: string;
-  name: string;
   selected: boolean;
   onClick: () => void;
 }
 
-function OrgItem({ id, name, selected, onClick }: OrgItemProps) {
-  const initials = getInitials(name);
-  const bgColor = getOrgColor(name);
+function OrgItem({ id, selected, onClick }: OrgItemProps) {
+  const initials = getInitials(id);
+  const bgColor = getOrgColor(id);
 
   return (
     <Box
@@ -161,7 +160,7 @@ function OrgItem({ id, name, selected, onClick }: OrgItemProps) {
             whiteSpace: 'nowrap',
           }}
         >
-          {name}
+          {id}
         </Typography>
       </Box>
       <CopyIdButton id={id} label="tenant ID" />
@@ -174,13 +173,12 @@ function OrgItem({ id, name, selected, onClick }: OrgItemProps) {
 
 interface WorkspaceItemProps {
   id: string;
-  name: string;
   status: WorkspaceStatus;
   selected: boolean;
   onClick: () => void;
 }
 
-function WorkspaceItem({ id, name, status, selected, onClick }: WorkspaceItemProps) {
+function WorkspaceItem({ id, status, selected, onClick }: WorkspaceItemProps) {
   return (
     <Box
       onClick={onClick}
@@ -222,7 +220,7 @@ function WorkspaceItem({ id, name, status, selected, onClick }: WorkspaceItemPro
             whiteSpace: 'nowrap',
           }}
         >
-          {name}
+          {id}
         </Typography>
       </Box>
       <WorkspaceStatusChip status={status} />
@@ -269,16 +267,16 @@ export function OrgWorkspaceSwitcher() {
   };
 
   const filteredOrgs = organizations.filter((org) =>
-    org.name.toLowerCase().includes(orgSearch.toLowerCase())
+    org.id.includes(orgSearch.trim().toLowerCase())
   );
   const filteredWorkspaces = workspaces.filter((workspace) =>
-    workspace.name.toLowerCase().includes(workspaceSearch.toLowerCase())
+    workspace.id.includes(workspaceSearch.trim().toLowerCase())
   );
 
   if (!currentOrganization) return null;
 
-  const orgInitials = getInitials(currentOrganization.name);
-  const orgColor = getOrgColor(currentOrganization.name);
+  const orgInitials = getInitials(currentOrganization.id);
+  const orgColor = getOrgColor(currentOrganization.id);
 
   return (
     <>
@@ -325,12 +323,12 @@ export function OrgWorkspaceSwitcher() {
           {orgInitials}
         </Box>
         <Box sx={{ display: { xs: 'none', md: 'block' }, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {currentOrganization.name}
+          {currentOrganization.id}
         </Box>
         <ChevronRightIcon size={18} style={{ color: colorInk40 }} sx={{ display: { xs: 'none', md: 'block' }, mx: 0.25 }} />
         <FolderIcon size={20} style={{ color: colorInk60 }} sx={{ display: { xs: 'none', md: 'block' } }} />
         <Box sx={{ display: { xs: 'none', md: 'block' }, maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {currentWorkspace?.name || 'Select Workspace'}
+          {currentWorkspace?.id || 'Select Workspace'}
         </Box>
       </Box>
 
@@ -392,7 +390,6 @@ export function OrgWorkspaceSwitcher() {
                 <OrgItem
                   key={org.id}
                   id={org.id}
-                  name={org.name}
                   selected={org.id === currentOrganization?.id}
                   onClick={() => handleSelectOrg(org.id)}
                 />
@@ -464,7 +461,6 @@ export function OrgWorkspaceSwitcher() {
                   <WorkspaceItem
                     key={workspace.id}
                     id={workspace.id}
-                    name={workspace.name}
                     status={workspace.status}
                     selected={workspace.id === currentWorkspace?.id}
                     onClick={() => handleSelectWorkspace(workspace.id)}

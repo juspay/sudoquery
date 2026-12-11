@@ -40,7 +40,7 @@ export function CreateOrganizationDialog({ open, onClose, onSuccess }: CreateOrg
     setError(null);
 
     try {
-      const org = await organizationService.create({ name });
+      const org = await organizationService.create({ id: name });
       onSuccess(org);
       handleClose();
     } catch (err) {
