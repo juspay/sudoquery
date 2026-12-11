@@ -49,12 +49,12 @@ class SudoQuery {
     }
 
     if (config?.orgId !== undefined) {
-      warnIfNotSlug("orgId", config.orgId);
+      warnIfNotId("orgId", config.orgId);
       Configuration.setOrgId(config.orgId);
     }
 
     if (config?.workspaceId !== undefined) {
-      warnIfNotSlug("workspaceId", config.workspaceId);
+      warnIfNotId("workspaceId", config.workspaceId);
       Configuration.setWorkspaceId(config.workspaceId);
     }
 
@@ -211,22 +211,23 @@ function mergeProperties(
   return properties;
 }
 
-const SLUG_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+const ID_PATTERN = /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/;
 
 /**
- * Org and workspace ids are server-generated slugs (e.g. "acme-store-k3x9qa").
+ * Org and workspace ids are the names picked when they were created in the
+ * dashboard (e.g. "acme-store"): 3-30 lowercase letters, digits and hyphens.
  * Warn — never throw — when a provided id deviates from that shape so the
  * misconfiguration is visible without breaking the host application.
  */
-function warnIfNotSlug(field: "orgId" | "workspaceId", value: string | null): void {
-  if (value === null || SLUG_PATTERN.test(value)) {
+function warnIfNotId(field: "orgId" | "workspaceId", value: string | null): void {
+  if (value === null || ID_PATTERN.test(value)) {
     return;
   }
 
   console.warn(
     `SudoQuery: config option "${field}" value "${value}" does not match the expected ` +
-      `server-generated slug shape /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/ ` +
-      `(e.g. "acme-store-k3x9qa"); the collector may reject events carrying it.`,
+      `org/workspace id shape /^[a-z][a-z0-9-]{1,28}[a-z0-9]$/ ` +
+      `(e.g. "acme-store"); the collector may reject events carrying it.`,
   );
 }
 

@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import type { NameAvailability } from '../utils/resourceName';
 
 type AccessLevel =
   | 'org_admin'
@@ -25,10 +26,6 @@ interface CreateOrganizationRequest {
   name: string;
 }
 
-interface UpdateOrganizationRequest {
-  name?: string;
-}
-
 interface AddOrgMemberRequest {
   user_id: string;
   role: 'org_admin' | 'org_user';
@@ -44,6 +41,14 @@ export const organizationService = {
   },
 
   /**
+   * Whether `name` can be used for a new organization. The name is also the
+   * organization's id, so it must follow the id rule and be unused.
+   */
+  async checkAvailability(name: string): Promise<NameAvailability> {
+    return apiClient.get('/organizations/availability', { name });
+  },
+
+  /**
    * List all organizations the current user belongs to
    */
   async list(): Promise<Organization[]> {
@@ -55,15 +60,6 @@ export const organizationService = {
    */
   async get(organizationId: string): Promise<Organization> {
     return apiClient.get(`/organizations/${organizationId}`, {}, {
-      headers: { 'X-Organization-Id': organizationId },
-    });
-  },
-
-  /**
-   * Update organization (requires org_admin)
-   */
-  async update(organizationId: string, data: UpdateOrganizationRequest): Promise<Organization> {
-    return apiClient.patch('/organization', data, {
       headers: { 'X-Organization-Id': organizationId },
     });
   },

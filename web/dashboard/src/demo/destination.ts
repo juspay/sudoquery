@@ -6,9 +6,9 @@ import { DEMO_CONFIG } from '../config/api';
  * `workspace_id` both match it.
  */
 export type Destination = {
-  /** Organization slug, sent to the collector as `x-org-id` (`org_id`). */
+  /** Organization id, sent to the collector as `x-org-id` (`org_id`). */
   orgId: string;
-  /** Workspace slug, sent to the collector as `x-workspace-id` (`workspace_id`). */
+  /** Workspace id, sent to the collector as `x-workspace-id` (`workspace_id`). */
   workspaceId: string;
 };
 
@@ -16,11 +16,6 @@ export type Destination = {
 // collector now rejects, so old saved destinations are dropped and the page
 // asks again.
 const STORAGE_KEY = 'sudoquery_demo_destination_v2';
-
-// The collector's slug rule for `x-org-id` and `x-workspace-id`.
-const SLUG_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-
-export const isSlug = (value: string): boolean => SLUG_PATTERN.test(value);
 
 /** The destination last picked on the page, else the one set in the environment. */
 export function loadDestination(): Destination | null {

@@ -5,7 +5,8 @@ import { DEMO_CONFIG } from '../config/api';
 import { useOrganization } from '../contexts/OrganizationContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { CURRENCY, PRODUCTS, formatPrice, type Product } from '../demo/catalog';
-import { isSlug, loadDestination, saveDestination, type Destination } from '../demo/destination';
+import { loadDestination, saveDestination, type Destination } from '../demo/destination';
+import { isValidResourceName } from '../utils/resourceName';
 import {
   flushDemoEvents,
   identifyDemoCustomer,
@@ -611,8 +612,8 @@ function DestinationForm({
 
   const orgId = orgInput.trim().toLowerCase();
   const workspaceId = workspaceInput.trim().toLowerCase();
-  const orgInvalid = orgId !== '' && !isSlug(orgId);
-  const workspaceInvalid = workspaceId !== '' && !isSlug(workspaceId);
+  const orgInvalid = orgId !== '' && !isValidResourceName(orgId);
+  const workspaceInvalid = workspaceId !== '' && !isValidResourceName(workspaceId);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -643,7 +644,7 @@ function DestinationForm({
         value={orgInput}
         onChange={(event) => setOrgInput(event.target.value)}
         error={orgInvalid}
-        helperText={orgInvalid ? 'Must be an organization slug, e.g. acme-k3x9qa.' : 'Sent as x-org-id (org_id).'}
+        helperText={orgInvalid ? 'Must be an organization id, e.g. acme-store.' : 'Sent as x-org-id (org_id).'}
         slotProps={idInputProps}
       />
       <TextField
@@ -653,7 +654,7 @@ function DestinationForm({
         value={workspaceInput}
         onChange={(event) => setWorkspaceInput(event.target.value)}
         error={workspaceInvalid}
-        helperText={workspaceInvalid ? 'Must be a workspace slug, e.g. web-shop-9x2k1a.' : 'Sent as x-workspace-id (workspace_id).'}
+        helperText={workspaceInvalid ? 'Must be a workspace id, e.g. web-shop.' : 'Sent as x-workspace-id (workspace_id).'}
         slotProps={idInputProps}
       />
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>

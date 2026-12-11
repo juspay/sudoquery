@@ -1,17 +1,20 @@
 use super::{OrgId, WorkspaceId, is_valid_slug};
 use std::convert::TryFrom;
 
-const VALID_SLUGS: [&str; 6] = [
-    "acme-corp-42",                   // typical generated slug
-    "blue-ocean-shop-7",              // typical generated slug
-    "abcdef",                         // minimum length (6)
+const VALID_SLUGS: [&str; 8] = [
+    "acme-corp-42",                   // typical chosen slug
+    "blue-ocean-shop-7",              // typical chosen slug
+    "abc",                            // minimum length (3)
+    "a-1",                            // minimum length (3), ends in a digit
+    "prod",                           // short name with no hyphen
     "a23456789012345678901234567890", // maximum length (30), ends in a digit
     "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", // maximum length (30), ends in a letter
     "a-b-c-d",                        // hyphens between alphanumeric characters
 ];
 
-const INVALID_SLUGS: [&str; 14] = [
-    "abcde",                           // too short (5)
+const INVALID_SLUGS: [&str; 15] = [
+    "ab",                              // too short (2)
+    "a",                               // too short (1)
     "a234567890123456789012345678901", // too long (31)
     "1bcdef",                          // leading digit
     "-bcdef",                          // leading hyphen

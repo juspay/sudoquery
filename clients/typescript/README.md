@@ -26,8 +26,8 @@ import { SudoQuery } from 'sudo-query';
 
 // Initialize the SDK
 SudoQuery.init({
-  orgId: 'acme-store-k3x9qa',
-  workspaceId: 'acme-store-web-9t2r4m'
+  orgId: 'acme-store',
+  workspaceId: 'acme-web'
 });
 
 // Track an event
@@ -50,8 +50,8 @@ SudoQuery.init({
   flushInterval: 5000,    // Auto-flush every 5 seconds (optional)
   batchSize: 20,          // Batch 20 events before flushing (default: 10)
   endpoint: 'https://api.example.com/batch',  // Custom endpoint (default: http://localhost:3000/batch)
-  orgId: 'acme-store-k3x9qa',    // Required: org id (server-generated slug)
-  workspaceId: 'acme-store-web-9t2r4m', // Required: workspace id (server-generated slug)
+  orgId: 'acme-store',    // Required: org id (the name picked when the org was created)
+  workspaceId: 'acme-web', // Required: workspace id (the name picked when the workspace was created)
   source: 'checkout-web',  // Optional source label (default: typescript)
   sessionId: 'session-1',  // Optional session id; generated if omitted
   token: 'YOUR_WORKSPACE_TOKEN',  // Optional bearer token for proxies/gateways
@@ -136,8 +136,8 @@ All configuration is done through the `init()` method:
 | `flushInterval` | `number \| undefined` | `undefined` | Interval in milliseconds for periodic auto-flush. If not set, periodic flush is disabled. |
 | `batchSize` | `number \| undefined` | `10` | Number of events to accumulate before auto-flushing. |
 | `endpoint` | `string \| undefined` | `"http://localhost:3000/batch"` | URL where events are sent. |
-| `orgId` | `string \| null \| undefined` | `undefined` | Organization id (server-generated slug). Required before `track()`; sent as the event's `org_id` and the `x-org-id` header. |
-| `workspaceId` | `string \| null \| undefined` | `undefined` | Workspace id (server-generated slug). Required before `track()`; sent as the event's `workspace_id` and the `x-workspace-id` header. |
+| `orgId` | `string \| null \| undefined` | `undefined` | Organization id: the name picked when the organization was created (3-30 lowercase letters, digits and hyphens). Required before `track()`; sent as the event's `org_id` and the `x-org-id` header. |
+| `workspaceId` | `string \| null \| undefined` | `undefined` | Workspace id: the name picked when the workspace was created (3-30 lowercase letters, digits and hyphens). Required before `track()`; sent as the event's `workspace_id` and the `x-workspace-id` header. |
 | `source` | `string \| null \| undefined` | `"typescript"` | Optional source value written to each event. |
 | `sessionId` | `string \| null \| undefined` | generated | Optional session id written to each event. |
 | `token` | `string \| undefined` | `undefined` | Optional bearer token for proxies/gateways. |
@@ -147,15 +147,15 @@ All configuration is done through the `init()` method:
 
 **Default configuration:**
 ```typescript
-SudoQuery.init({ orgId: 'acme-store-k3x9qa', workspaceId: 'acme-store-web-9t2r4m' });
+SudoQuery.init({ orgId: 'acme-store', workspaceId: 'acme-web' });
 // Uses: batchSize=10, endpoint="http://localhost:3000/batch", source="typescript", no periodic flush
 ```
 
 **High-frequency tracking:**
 ```typescript
 SudoQuery.init({
-  orgId: 'acme-store-k3x9qa',
-  workspaceId: 'acme-store-web-9t2r4m',
+  orgId: 'acme-store',
+  workspaceId: 'acme-web',
   flushInterval: 2000,   // Flush every 2 seconds
   batchSize: 50,         // Larger batches
   endpoint: 'https://analytics.example.com/batch'
@@ -165,8 +165,8 @@ SudoQuery.init({
 **Low-latency mode:**
 ```typescript
 SudoQuery.init({
-  orgId: 'acme-store-k3x9qa',
-  workspaceId: 'acme-store-web-9t2r4m',
+  orgId: 'acme-store',
+  workspaceId: 'acme-web',
   flushInterval: 1000,   // Flush every second
   batchSize: 5            // Small batches
 });

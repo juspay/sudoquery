@@ -1,13 +1,16 @@
-use axum::{extract::State, http::StatusCode, response::Json};
-use sea_orm::{ActiveModelTrait, Set};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::Json,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     AppState,
     db::{self, OrgRole},
-    entities,
     middleware::{AuthError, AuthUser, OrgAdmin, OrgContext},
+    names::{self, Availability, Kind, Unavailable},
 };
 
 // ============ Create Organization ============
@@ -25,14 +28,28 @@ pub struct OrganizationResponse {
     pub created_at: String,
 }
 
+/// Creates an organization whose id is exactly `name`; see [`names`].
 pub async fn create_organization(
     State(state): State<AppState>,
     AuthUser { user, .. }: AuthUser,
     Json(req): Json<CreateOrganizationRequest>,
 ) -> Result<(StatusCode, Json<OrganizationResponse>), OrganizationError> {
-    let org = db::create_organization(&state.db_pool, &req.name)
+    let unavailable = |reason| OrganizationError::NameUnavailable {
+        reason,
+        name: req.name.clone(),
+    };
+    let id = names::parse_org_name(&req.name).map_err(unavailable)?;
+    // The primary key is the real check: it also catches a name taken
+    // between an availability check and this request.
+    let org = db::create_organization(&state.db_pool, &id)
         .await
-        .map_err(|e| OrganizationError::Database(e.to_string()))?;
+        .map_err(|e| {
+            if db::is_unique_violation(&e) {
+                unavailable(Unavailable::Taken)
+            } else {
+                OrganizationError::Database(e.to_string())
+            }
+        })?;
 
     // Add creator as org_admin
     db::add_user_to_organization(&state.db_pool, user.id, &org.id, &OrgRole::OrgAdmin)
@@ -47,6 +64,39 @@ pub async fn create_organization(
             created_at: org.created_at.to_rfc3339(),
         }),
     ))
+}
+
+// ============ Check Organization Name ============
+
+#[derive(Deserialize)]
+pub struct NameQuery {
+    pub name: String,
+}
+
+/// Whether `name` can be used for a new organization.
+pub async fn check_organization_name(
+    State(state): State<AppState>,
+    _: AuthUser,
+    Query(NameQuery { name }): Query<NameQuery>,
+) -> Result<Json<Availability>, OrganizationError> {
+    let id = match names::parse_org_name(&name) {
+        Ok(id) => id,
+        Err(reason) => {
+            return Ok(Json(Availability::unavailable(
+                Kind::Organization,
+                name,
+                reason,
+            )));
+        }
+    };
+    let taken = db::organization_id_exists(&state.db_pool, &id)
+        .await
+        .map_err(|e| OrganizationError::Database(e.to_string()))?;
+    Ok(Json(if taken {
+        Availability::unavailable(Kind::Organization, name, Unavailable::Taken)
+    } else {
+        Availability::available(name)
+    }))
 }
 
 // ============ Delete Organization ============
@@ -106,43 +156,6 @@ pub async fn get_organization(
         id: organization.id.to_string(),
         name: organization.name,
         created_at: organization.created_at.to_rfc3339(),
-    }))
-}
-
-// ============ Update Organization Name ============
-
-#[derive(Deserialize)]
-pub struct UpdateOrganizationRequest {
-    pub name: String,
-}
-
-pub async fn update_organization(
-    State(state): State<AppState>,
-    OrgAdmin { organization, .. }: OrgAdmin,
-    Json(req): Json<UpdateOrganizationRequest>,
-) -> Result<Json<OrganizationResponse>, OrganizationError> {
-    use sea_orm::EntityTrait;
-
-    // Fetch the SeaORM entity
-    let org = entities::organization::Entity::find_by_id(organization.id)
-        .one(&state.db_conn)
-        .await
-        .map_err(|e| OrganizationError::Database(e.to_string()))?
-        .ok_or(OrganizationError::NotFound)?;
-
-    let mut org_active: entities::organization::ActiveModel = org.into();
-    org_active.name = Set(req.name);
-    org_active.updated_at = Set(chrono::Utc::now().into());
-
-    let updated = org_active
-        .update(&state.db_conn)
-        .await
-        .map_err(|e| OrganizationError::Database(e.to_string()))?;
-
-    Ok(Json(OrganizationResponse {
-        id: updated.id.to_string(),
-        name: updated.name,
-        created_at: updated.created_at.to_rfc3339(),
     }))
 }
 
@@ -285,10 +298,10 @@ pub enum OrganizationError {
     InvalidUserId,
     #[error("Invalid role")]
     InvalidRole,
-    #[error("Organization not found")]
-    NotFound,
     #[error("Cannot remove yourself")]
     CannotRemoveSelf,
+    #[error("Organization name {name:?} is unavailable: {reason:?}")]
+    NameUnavailable { reason: Unavailable, name: String },
     #[error("Database error: {0}")]
     Database(String),
     #[error("Auth error: {0}")]
@@ -307,13 +320,13 @@ impl axum::response::IntoResponse for OrganizationError {
                 StatusCode::BAD_REQUEST,
                 "Invalid role. Must be 'org_admin' or 'org_user'".to_string(),
             ),
-            OrganizationError::NotFound => {
-                (StatusCode::NOT_FOUND, "Organization not found".to_string())
-            }
             OrganizationError::CannotRemoveSelf => (
                 StatusCode::BAD_REQUEST,
                 "Cannot remove yourself".to_string(),
             ),
+            OrganizationError::NameUnavailable { reason, name } => {
+                (reason.status(), reason.message(Kind::Organization, &name))
+            }
             OrganizationError::Database(e) => {
                 tracing::error!("Database error: {}", e);
                 (

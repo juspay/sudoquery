@@ -6,7 +6,7 @@ import { fontFamilyMono } from '../../theme/tokens';
 interface CopyableIdProps {
   /** Label shown above the value, e.g. "Workspace ID". */
   label: string;
-  /** Read-only identifier (server-generated slug). Never editable. */
+  /** Read-only identifier, fixed at creation. Never editable. */
   value: string;
   /** Optional helper text shown below the value. */
   helperText?: string;
@@ -15,8 +15,9 @@ interface CopyableIdProps {
 /**
  * Read-only identifier display with a copy-to-clipboard button.
  *
- * Ids are server-generated slugs (e.g. `acme-store-k3x9qa`) that users need
- * to copy for SDK/API configuration but can never type or edit — so this is
+ * Ids (e.g. `acme-store`) are picked when the organization or workspace is
+ * created; users need to copy them for SDK/API configuration but can never
+ * edit them afterwards — so this is
  * plain text, never an input field. Copy feedback follows the app-wide
  * Check/Copy icon swap.
  */

@@ -33,8 +33,8 @@ describe('SudoQuery', () => {
       }).not.toThrow();
     });
 
-    describe('slug-shaped id guard', () => {
-      it('should warn without throwing when orgId does not match the slug shape', () => {
+    describe('org/workspace id shape guard', () => {
+      it('should warn without throwing when orgId does not match the id shape', () => {
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
         expect(() => SudoQuery.init({ orgId: 'Acme_Store!' })).not.toThrow();
@@ -44,10 +44,10 @@ describe('SudoQuery', () => {
         warnSpy.mockRestore();
       });
 
-      it('should warn naming workspaceId when workspaceId does not match the slug shape', () => {
+      it('should warn naming workspaceId when workspaceId does not match the id shape', () => {
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-        SudoQuery.init({ orgId: 'acme-store-k3x9qa', workspaceId: 'NOT_A_SLUG' });
+        SudoQuery.init({ orgId: 'acme-store', workspaceId: 'NOT_AN_ID' });
 
         expect(warnSpy).toHaveBeenCalledTimes(1);
         expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('workspaceId'));
@@ -55,25 +55,46 @@ describe('SudoQuery', () => {
         warnSpy.mockRestore();
       });
 
-      it('should describe the expected slug shape in the warning', () => {
+      it('should describe the expected id shape in the warning', () => {
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
         SudoQuery.init({ orgId: 'org@1' });
 
-        expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/slug/));
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/org\/workspace id shape/));
 
         warnSpy.mockRestore();
       });
 
-      it('should not warn when ids match the slug shape', () => {
+      it('should not warn when ids match the id shape', () => {
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
         SudoQuery.init({
-          orgId: 'acme-store-k3x9qa',
-          workspaceId: 'acme-store-web-q8r2zt',
+          orgId: 'acme-store',
+          workspaceId: 'acme-web',
         });
 
         expect(warnSpy).not.toHaveBeenCalled();
+
+        warnSpy.mockRestore();
+      });
+
+      it('should accept ids as short as 3 characters', () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        SudoQuery.init({ orgId: 'abc', workspaceId: 'w01' });
+
+        expect(warnSpy).not.toHaveBeenCalled();
+
+        warnSpy.mockRestore();
+      });
+
+      it('should warn for ids shorter than 3 characters', () => {
+        const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        SudoQuery.init({ orgId: 'ab' });
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('orgId'));
 
         warnSpy.mockRestore();
       });

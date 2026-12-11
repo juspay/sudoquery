@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILE = str(ROOT / "docker-compose.yml")
 KAFKA = "localhost:19092"
 OPENSEARCH = "http://localhost:9200"
-# Fixed demo bases; each run turns them into slug ids like acme-store-k3x9qa.
+# Fixed demo bases; each run turns them into unique ids like acme-store-k3x9qa.
 ORG_BASES = [
     "acme-store", "globex-mart", "initech-pay", "umbrella-shop",
     "soylent-foods", "hooli-cloud", "vehement-legal", "massive-dynamic",
@@ -60,9 +60,9 @@ ALREADY = 'sink_docs_written_total{result="already_written"}'
 
 
 def slug(base, rng):
-    """The base plus 6 random [a-z0-9] chars, matching the slug spec
-    ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ (lowercase, 6-30 chars, safe in an
-    OpenSearch index name)."""
+    """The base plus 6 random [a-z0-9] chars, so each run gets fresh ids.
+    Matches the org/workspace id rule ^[a-z][a-z0-9-]{1,28}[a-z0-9]$
+    (lowercase, 3-30 chars, safe in an OpenSearch index name)."""
     return f"{base}-{''.join(rng.choices(string.ascii_lowercase + string.digits, k=6))}"
 
 

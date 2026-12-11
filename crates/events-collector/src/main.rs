@@ -207,7 +207,7 @@ fn validate_slug_header(name: &'static str, value: &str) -> Result<(), ApiError>
         Ok(())
     } else {
         Err(ApiError::bad_request(format!(
-            "`{}` header must be a valid slug: 6-30 characters of lowercase letters, digits, and \
+            "`{}` header must be a valid slug: 3-30 characters of lowercase letters, digits, and \
              hyphens, starting with a lowercase letter and ending with a lowercase letter or digit",
             name
         )))
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn request_context_rejects_invalid_slugs() {
         for invalid in [
-            "acme",
+            "ac",
             "acme-store-k3x9qa-with-a-very-long-suffix",
             "Acme-k3x9qa",
             "9acme-k3x9qa",

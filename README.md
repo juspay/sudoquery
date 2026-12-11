@@ -54,7 +54,7 @@ in [`crates/canonical-event`](crates/canonical-event/src/lib.rs).
 | [`crates/dashboard-server`](crates/dashboard-server) | Backend API for the dashboard (Rust/axum, Postgres via SeaORM/sqlx). It handles orgs, workspaces, members, invitations, ClickHouse queries, OpenSearch search, sessions, LLM chat and workspace provisioning |
 | [`crates/sink-opensearch`](crates/sink-opensearch) | Kafka → OpenSearch indexer with at-least-once delivery, no duplicates and a DLQ. See its [README](crates/sink-opensearch/README.md) and [SPEC](crates/sink-opensearch/SPEC.md) |
 | [`crates/kafka-to-s3`](crates/kafka-to-s3) | Kafka → S3 archiver. It writes zstd-compressed JSONL partitioned by org, workspace, date and hour. See its [README](crates/kafka-to-s3/README.md) |
-| [`crates/canonical-event`](crates/canonical-event) | Shared event type and org/workspace slug validation |
+| [`crates/canonical-event`](crates/canonical-event) | Shared event type and org/workspace id validation |
 | [`clients/typescript`](clients/typescript) | `sudo-query` SDK for browser and Node.js (npm). It batches events, tracks anonymous IDs and supports super properties. Includes a [Shopify integration](clients/typescript/shopify) and an [HTML demo](clients/typescript/html-demo). See its [README](clients/typescript/README.md) |
 | [`web/dashboard`](web/dashboard) | Dashboard UI (React 19, Vite, MUI) |
 | [`xtask`](xtask) | `cargo xtask` dev task runner for formatting, linting, tests, Docker Compose, DB migrations and e2e suites. See its [README](xtask/README.md) |
@@ -193,8 +193,11 @@ Collector endpoints (all under `/v1`):
 | `GET /health` | Kafka and auth health |
 
 The `x-org-id` and `x-workspace-id` headers must match the ids in the events.
-Org and workspace ids are server-generated slugs, 6–30 characters long, made
-of lowercase letters, digits and `-`.
+An org's or workspace's id is the name picked when creating it: 3–30
+lowercase letters, digits and `-`, starting with a letter and ending with a
+letter or digit. Names are checked for availability (workspace names are
+unique across all orgs), `default` and `system` are reserved, and a name can't
+be changed or reused after deletion.
 
 The events then appear in the dashboard's Chat, Discover, Sessions and SQL
 console.

@@ -8,6 +8,7 @@ import { useOrganization } from '../../contexts/OrganizationContext';
 import { useToast } from '../../contexts/ToastContext';
 import { workspaceService } from '../../services/workspaceService';
 import { CopyableId } from '../shared/CopyableId';
+import { NameAndId } from './NameAndId';
 import { colorInk, colorCream2, colorBluePale, fontFamilyMono } from '../../theme/tokens';
 
 interface TimezoneOption {
@@ -45,7 +46,6 @@ export function WorkspaceSettingsForm() {
   const { currentOrganization } = useOrganization();
   const { showSuccess, showError } = useToast();
 
-  const [name, setName] = useState(currentWorkspace?.name || '');
   const [timezone, setTimezone] = useState<string>(currentWorkspace?.timezone || DEFAULT_TIMEZONE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,23 +104,13 @@ export function WorkspaceSettingsForm() {
 
   const handleSave = async () => {
     if (!currentOrganization?.id) return;
-    if (!name.trim()) return;
-
-    const updates: { name?: string; timezone?: string } = {};
-    if (name.trim() !== currentWorkspace.name) {
-      updates.name = name.trim();
-    }
-    if (timezone !== currentWorkspace.timezone) {
-      updates.timezone = timezone;
-    }
-
-    if (Object.keys(updates).length === 0) return;
+    if (timezone === currentWorkspace.timezone) return;
 
     setLoading(true);
     setError(null);
 
     try {
-      const updated = await workspaceService.update(currentOrganization.id, currentWorkspace.id, updates);
+      const updated = await workspaceService.update(currentOrganization.id, currentWorkspace.id, { timezone });
       setCurrentWorkspace(updated);
       await refreshWorkspaces();
       showSuccess('Workspace updated successfully.');
@@ -138,7 +128,7 @@ export function WorkspaceSettingsForm() {
     }
   };
 
-  const isDirty = name.trim() !== currentWorkspace.name || timezone !== currentWorkspace.timezone;
+  const isDirty = timezone !== currentWorkspace.timezone;
 
   return (
     <Box sx={{ p: { xs: 3, sm: 4 }, border: `1px solid ${colorCream2}`, borderRadius: 2, bgcolor: '#fff' }}>
@@ -149,18 +139,11 @@ export function WorkspaceSettingsForm() {
       {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3, maxWidth: 520 }}>
-        <TextField
-          label="Workspace Name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={loading}
-          fullWidth
-        />
-
-        <CopyableId
-          label="Workspace ID"
-          value={currentWorkspace.id}
-          helperText="Server-generated slug that identifies your workspace in API calls and the SDK. It cannot be changed."
+        <NameAndId
+          noun="Workspace"
+          name={currentWorkspace.name}
+          id={currentWorkspace.id}
+          usage="in API calls and the SDK"
         />
 
         <Autocomplete
@@ -206,7 +189,7 @@ export function WorkspaceSettingsForm() {
           <Button
             variant="contained"
             onClick={handleSave}
-            disabled={!isDirty || loading || !name.trim()}
+            disabled={!isDirty || loading}
           >
             {loading ? 'Saving…' : 'Save Changes'}
           </Button>

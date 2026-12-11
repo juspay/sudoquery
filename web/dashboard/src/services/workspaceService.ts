@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import type { NameAvailability } from '../utils/resourceName';
 
 /**
  * Where a workspace is in provisioning its infrastructure. Only an `ACTIVE`
@@ -20,9 +21,9 @@ interface CreateWorkspaceRequest {
   name: string;
 }
 
+/** The name is also the workspace's id, so it can't change; only the timezone can. */
 interface UpdateWorkspaceRequest {
-  name?: string;
-  timezone?: string;
+  timezone: string;
 }
 
 interface AddWorkspaceMemberRequest {
@@ -60,6 +61,15 @@ export const workspaceService = {
     return apiClient.post('/workspaces', data, {
       headers: orgHeader(organizationId),
     });
+  },
+
+  /**
+   * Whether `name` can be used for a new workspace. The name is also the
+   * workspace's id, so it must follow the id rule and be unused in every
+   * organization.
+   */
+  async checkAvailability(name: string): Promise<NameAvailability> {
+    return apiClient.get('/workspaces/availability', { name });
   },
 
   async list(organizationId: string): Promise<Workspace[]> {

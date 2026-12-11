@@ -5,13 +5,15 @@ import {
   DialogContent,
   DialogActions,
   Button,
-  TextField,
   Box,
   Alert,
   CircularProgress,
 } from '@mui/material';
 import { useWorkspace } from '../../contexts/WorkspaceContext';
 import type { Workspace } from '../../services/workspaceService';
+import { apiErrorMessage } from '../../services/apiClient';
+import { useNameAvailability } from '../../hooks/useNameAvailability';
+import { ResourceNameField } from '../shared/ResourceNameField';
 
 interface CreateWorkspaceDialogProps {
   open: boolean;
@@ -24,22 +26,29 @@ export function CreateWorkspaceDialog({ open, onClose, onSuccess }: CreateWorksp
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const { status, recheck } = useNameAvailability('workspace', name);
+
+  const canSubmit = status.state === 'available' && !loading;
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    setError(null);
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) {
-      setError('Workspace name is required');
-      return;
-    }
+    if (!canSubmit) return;
 
     setLoading(true);
     setError(null);
 
     try {
-      const workspace = await createWorkspace(name.trim());
+      const workspace = await createWorkspace(name);
       onSuccess(workspace);
       handleClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create workspace');
+      setError(apiErrorMessage(err, 'Failed to create workspace'));
+      // Someone may have taken the name since it was checked.
+      recheck();
     } finally {
       setLoading(false);
     }
@@ -57,15 +66,15 @@ export function CreateWorkspaceDialog({ open, onClose, onSuccess }: CreateWorksp
       <DialogContent>
         <Box sx={{ pt: 1 }}>
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-          <TextField
-            label="Workspace Name"
+          <ResourceNameField
+            label="Workspace name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            fullWidth
-            required
-            placeholder="My Workspace"
+            onChange={handleNameChange}
+            status={status}
+            onRetry={recheck}
+            onSubmit={handleSubmit}
+            placeholder="web-shop"
             disabled={loading}
-            onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
             autoFocus
           />
         </Box>
@@ -77,7 +86,7 @@ export function CreateWorkspaceDialog({ open, onClose, onSuccess }: CreateWorksp
         <Button
           variant="contained"
           onClick={handleSubmit}
-          disabled={loading || !name.trim()}
+          disabled={!canSubmit}
           startIcon={loading ? <CircularProgress size={16} /> : null}
         >
           Create

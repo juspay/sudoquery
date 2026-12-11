@@ -1,4 +1,8 @@
-use axum::{extract::State, http::StatusCode, response::Json};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::Json,
+};
 use canonical_event::WorkspaceId;
 use sea_orm::{ActiveModelTrait, Set};
 use serde::{Deserialize, Serialize};
@@ -9,7 +13,9 @@ use crate::{
     db::{self, DeletionStart, WorkspaceStatus},
     entities,
     middleware::{AuthUser, OrgAdmin, OrgContext, WorkspaceAccess, WorkspaceAdminOrOrgAdmin},
+    names::{self, Availability, Kind, Unavailable},
     provisioning,
+    routes::organizations::NameQuery,
 };
 
 // ============ Create Workspace ============
@@ -30,6 +36,7 @@ pub struct CreateWorkspaceResponse {
     pub created_at: String,
 }
 
+/// Creates a workspace whose id is exactly `name`; see [`names`].
 pub async fn create_workspace(
     State(state): State<AppState>,
     OrgAdmin {
@@ -38,11 +45,25 @@ pub async fn create_workspace(
     }: OrgAdmin,
     Json(req): Json<CreateWorkspaceRequest>,
 ) -> Result<(StatusCode, Json<CreateWorkspaceResponse>), WorkspaceError> {
+    let unavailable = |reason| WorkspaceError::NameUnavailable {
+        reason,
+        name: req.name.clone(),
+    };
+    let id = names::parse_workspace_name(&req.name, &state.clickhouse_admin_user)
+        .map_err(unavailable)?;
     // The workspace starts PENDING: its topic, ClickHouse database and user,
-    // and OpenSearch data stream are provisioned through the admin API.
-    let workspace = db::create_workspace(&state.db_pool, Some(&organization.id), &req.name)
+    // and OpenSearch data stream are provisioned through the admin API. The
+    // primary key is the real uniqueness check: it also catches a name taken
+    // between an availability check and this request.
+    let workspace = db::create_workspace(&state.db_pool, Some(&organization.id), &id)
         .await
-        .map_err(|e| WorkspaceError::Database(e.to_string()))?;
+        .map_err(|e| {
+            if db::is_unique_violation(&e) {
+                unavailable(Unavailable::Taken)
+            } else {
+                WorkspaceError::Database(e.to_string())
+            }
+        })?;
 
     // Add the creator as workspace admin
     db::add_user_to_workspace(
@@ -65,6 +86,35 @@ pub async fn create_workspace(
             created_at: workspace.created_at.to_rfc3339(),
         }),
     ))
+}
+
+// ============ Check Workspace Name ============
+
+/// Whether `name` can be used for a new workspace. Workspace names are
+/// unique across every organization, so no organization header is needed.
+pub async fn check_workspace_name(
+    State(state): State<AppState>,
+    _: AuthUser,
+    Query(NameQuery { name }): Query<NameQuery>,
+) -> Result<Json<Availability>, WorkspaceError> {
+    let id = match names::parse_workspace_name(&name, &state.clickhouse_admin_user) {
+        Ok(id) => id,
+        Err(reason) => {
+            return Ok(Json(Availability::unavailable(
+                Kind::Workspace,
+                name,
+                reason,
+            )));
+        }
+    };
+    let taken = db::workspace_id_exists(&state.db_pool, &id)
+        .await
+        .map_err(|e| WorkspaceError::Database(e.to_string()))?;
+    Ok(Json(if taken {
+        Availability::unavailable(Kind::Workspace, name, Unavailable::Taken)
+    } else {
+        Availability::available(name)
+    }))
 }
 
 // ============ List Workspaces (by Organization) ============
@@ -149,11 +199,13 @@ pub async fn get_workspace(
     }))
 }
 
-// ============ Update Workspace Name ============
+// ============ Update Workspace ============
 
+/// A workspace's name is its id, so it cannot change: unknown fields,
+/// `name` included, are rejected rather than ignored.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateWorkspaceRequest {
-    pub name: Option<String>,
     pub timezone: Option<String>,
 }
 
@@ -180,9 +232,6 @@ pub async fn update_workspace(
 
     let mut workspace_active: entities::workspace::ActiveModel = existing.into();
 
-    if let Some(name) = req.name {
-        workspace_active.name = Set(name);
-    }
     if let Some(timezone) = req.timezone {
         workspace_active.timezone = Set(Some(timezone));
     }
@@ -300,6 +349,8 @@ pub enum WorkspaceError {
     NotFound,
     #[error("Workspace is being provisioned")]
     BeingProvisioned,
+    #[error("Workspace name {name:?} is unavailable: {reason:?}")]
+    NameUnavailable { reason: Unavailable, name: String },
     #[error("Database error: {0}")]
     Database(String),
     #[error("{0}")]
@@ -324,6 +375,9 @@ impl axum::response::IntoResponse for WorkspaceError {
                 StatusCode::CONFLICT,
                 "Workspace is being provisioned; try again in a few minutes".to_string(),
             ),
+            WorkspaceError::NameUnavailable { reason, name } => {
+                (reason.status(), reason.message(Kind::Workspace, &name))
+            }
             WorkspaceError::Database(e) | WorkspaceError::Deprovision(e) => {
                 tracing::error!("Workspace error: {}", e);
                 (

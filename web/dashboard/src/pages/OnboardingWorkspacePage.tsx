@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Box, Typography, Button, TextField, Alert, Paper } from '@mui/material';
+import { Box, Typography, Button, Alert, Paper } from '@mui/material';
 import { useOrganization } from '../contexts/OrganizationContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { apiErrorMessage } from '../services/apiClient';
+import { useNameAvailability } from '../hooks/useNameAvailability';
+import { ResourceNameField } from '../components/shared/ResourceNameField';
 import { OnboardingProgressStepper } from '../components/Onboarding/OnboardingProgressStepper';
 import { fontFamilyDisplay } from '../theme/tokens';
 
@@ -14,12 +17,12 @@ export default function OnboardingWorkspacePage() {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { status, recheck } = useNameAvailability('workspace', name);
+
+  const canSubmit = status.state === 'available' && !loading;
 
   const handleSubmit = async () => {
-    if (!name.trim()) {
-      setError('Please enter a workspace name.');
-      return;
-    }
+    if (!canSubmit) return;
     if (!currentOrganization) {
       setError('Organization not found. Please try again.');
       return;
@@ -29,18 +32,14 @@ export default function OnboardingWorkspacePage() {
     setError(null);
 
     try {
-      await createWorkspace(name.trim());
+      await createWorkspace(name);
       navigate('/app/chat', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create workspace.');
+      setError(apiErrorMessage(err, 'Failed to create workspace.'));
+      // Someone may have taken the name since it was checked.
+      recheck();
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && name.trim()) {
-      handleSubmit();
     }
   };
 
@@ -55,27 +54,26 @@ export default function OnboardingWorkspacePage() {
           Create your first workspace
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3.5 }}>
-          Workspaces contain your analytics configurations, queries, and team access rules.
+          Workspaces contain your analytics configurations, queries, and team access rules. You can create more later.
         </Typography>
 
         {error && (
           <Alert severity="error" sx={{ mb: 2.5, borderRadius: 1 }}>{error}</Alert>
         )}
 
-        <TextField
+        <ResourceNameField
           label="Workspace name"
           value={name}
-          onChange={(e) => {
-            setName(e.target.value);
+          onChange={(value) => {
+            setName(value);
             setError(null);
           }}
-          onKeyDown={handleKeyDown}
+          status={status}
+          onRetry={recheck}
+          onSubmit={handleSubmit}
+          placeholder="e.g. marketing-analytics"
           disabled={loading}
-          fullWidth
           autoFocus
-          placeholder="e.g., Marketing Analytics, Production Core"
-          helperText="You can create more workspaces later."
-          inputProps={{ maxLength: 60 }}
         />
 
         <Button
@@ -83,7 +81,7 @@ export default function OnboardingWorkspacePage() {
           fullWidth
           size="large"
           onClick={handleSubmit}
-          disabled={!name.trim() || loading}
+          disabled={!canSubmit}
           sx={{ mt: 3, py: 1.5 }}
         >
           {loading ? 'Creating…' : 'Continue'}
