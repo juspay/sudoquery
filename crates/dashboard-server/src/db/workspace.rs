@@ -7,9 +7,6 @@ use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{MAX_SLUG_INSERT_ATTEMPTS, is_unique_violation};
-use crate::ids;
-
 /// Where a workspace is in provisioning its infrastructure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[sqlx(type_name = "workspace_status", rename_all = "UPPERCASE")]
@@ -31,7 +28,6 @@ pub enum WorkspaceStatus {
 pub struct Workspace {
     pub id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub name: String,
     pub timezone: Option<String>,
     pub status: WorkspaceStatus,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -53,78 +49,68 @@ pub struct WorkspaceToken {
 pub struct WorkspaceWithToken {
     pub id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub name: String,
     pub status: WorkspaceStatus,
     pub workspace_token: Uuid,
     pub created_at: DateTime<Utc>,
 }
 
+/// Inserts a PENDING workspace with `id`, and its default token.
+///
+/// # Errors
+/// A unique violation ([`super::is_unique_violation`]) when the id is taken.
 pub async fn create_workspace(
     pool: &PgPool,
     organization_id: Option<&OrgId>,
-    name: &str,
+    id: &WorkspaceId,
 ) -> Result<WorkspaceWithToken, sqlx::Error> {
-    let mut attempt = 0;
-    loop {
-        let id = ids::generate_workspace_id(name);
-        let token_id = Uuid::from_bytes(*uuid7::uuid7().as_bytes());
-        let workspace_token = Uuid::from_bytes(*uuid7::uuid7().as_bytes());
-        attempt += 1;
+    let token_id = Uuid::from_bytes(*uuid7::uuid7().as_bytes());
+    let workspace_token = Uuid::from_bytes(*uuid7::uuid7().as_bytes());
 
-        let mut tx = pool.begin().await?;
+    let mut tx = pool.begin().await?;
 
-        let inserted = sqlx::query(
-            r#"
-            INSERT INTO workspaces (id, organization_id, name, status)
-            VALUES ($1, $2, $3, $4)
-            "#,
-        )
-        .bind(&id)
-        .bind(organization_id)
-        .bind(name)
-        .bind(WorkspaceStatus::Pending)
-        .execute(&mut *tx)
-        .await;
+    sqlx::query(
+        r#"
+        INSERT INTO workspaces (id, organization_id, status)
+        VALUES ($1, $2, $3)
+        "#,
+    )
+    .bind(id)
+    .bind(organization_id)
+    .bind(WorkspaceStatus::Pending)
+    .execute(&mut *tx)
+    .await?;
 
-        if let Err(err) = inserted {
-            // A unique violation means the random slug suffix collided with
-            // an existing workspace; dropping `tx` rolls the transaction back
-            // and the loop retries with a fresh suffix.
-            if attempt < MAX_SLUG_INSERT_ATTEMPTS && is_unique_violation(&err) {
-                tracing::warn!(
-                    "generated workspace slug '{}' collided (attempt {}/{}); regenerating suffix",
-                    id,
-                    attempt,
-                    MAX_SLUG_INSERT_ATTEMPTS
-                );
-                continue;
-            }
-            return Err(err);
-        }
+    sqlx::query(
+        r#"
+        INSERT INTO workspace_tokens (id, workspace_id, token, name)
+        VALUES ($1, $2, $3, 'default')
+        "#,
+    )
+    .bind(token_id)
+    .bind(id)
+    .bind(workspace_token)
+    .execute(&mut *tx)
+    .await?;
 
-        sqlx::query(
-            r#"
-            INSERT INTO workspace_tokens (id, workspace_id, token, name)
-            VALUES ($1, $2, $3, 'default')
-            "#,
-        )
-        .bind(token_id)
-        .bind(&id)
-        .bind(workspace_token)
-        .execute(&mut *tx)
-        .await?;
+    tx.commit().await?;
 
-        tx.commit().await?;
+    Ok(WorkspaceWithToken {
+        id: id.clone(),
+        organization_id: organization_id.cloned(),
+        status: WorkspaceStatus::Pending,
+        workspace_token,
+        created_at: Utc::now(),
+    })
+}
 
-        return Ok(WorkspaceWithToken {
-            id,
-            organization_id: organization_id.cloned(),
-            name: name.to_string(),
-            status: WorkspaceStatus::Pending,
-            workspace_token,
-            created_at: Utc::now(),
-        });
-    }
+/// Whether any workspace in any organization, deleted ones included, has
+/// `id`. Workspace ids are global because each names its own ClickHouse
+/// database, and deleted rows keep their primary key.
+pub async fn workspace_id_exists(pool: &PgPool, id: &WorkspaceId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
 }
 
 pub async fn get_workspace_by_id(
@@ -133,7 +119,7 @@ pub async fn get_workspace_by_id(
 ) -> Result<Option<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE id = $1 AND deleted_at IS NULL
         "#,
@@ -150,7 +136,7 @@ pub async fn get_workspace_by_id_and_organization(
 ) -> Result<Option<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL
         "#,
@@ -167,7 +153,7 @@ pub async fn list_workspaces_by_organization(
 ) -> Result<Vec<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT id, organization_id, name, timezone, status, deleted_at, created_at, updated_at
+        SELECT id, organization_id, timezone, status, deleted_at, created_at, updated_at
         FROM workspaces
         WHERE organization_id = $1 AND deleted_at IS NULL
         ORDER BY created_at DESC
@@ -187,7 +173,7 @@ pub async fn list_user_workspaces_in_organization(
 ) -> Result<Vec<Workspace>, sqlx::Error> {
     sqlx::query_as::<_, Workspace>(
         r#"
-        SELECT DISTINCT p.id, p.organization_id, p.name, p.timezone, p.status, p.deleted_at, p.created_at, p.updated_at
+        SELECT DISTINCT p.id, p.organization_id, p.timezone, p.status, p.deleted_at, p.created_at, p.updated_at
         FROM workspaces p
         WHERE p.organization_id = $1
           AND p.deleted_at IS NULL
@@ -428,7 +414,6 @@ pub async fn start_deleting(
 pub struct WorkspaceWithTokenRow {
     pub workspace_id: WorkspaceId,
     pub organization_id: Option<OrgId>,
-    pub workspace_name: String,
     pub workspace_deleted_at: Option<DateTime<Utc>>,
     pub workspace_created_at: DateTime<Utc>,
     pub workspace_updated_at: DateTime<Utc>,
@@ -448,7 +433,6 @@ pub async fn get_workspace_by_token(
         SELECT
             p.id AS workspace_id,
             p.organization_id,
-            p.name AS workspace_name,
             p.deleted_at AS workspace_deleted_at,
             p.created_at AS workspace_created_at,
             p.updated_at AS workspace_updated_at,

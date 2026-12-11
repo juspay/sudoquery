@@ -46,11 +46,11 @@ export const DEMO_CONFIG = {
   get COLLECTOR_URL() {
     return getEnvVar('VITE_DEMO_COLLECTOR_URL', 'http://localhost:3000/v1/events/batch');
   },
-  /** Default organization slug (`org_id`); the page can change it. */
+  /** Default organization id (`org_id`); the page can change it. */
   get ORG_ID() {
     return getEnv('VITE_DEMO_ORG_ID');
   },
-  /** Default workspace slug (`workspace_id`); the page can change it. */
+  /** Default workspace id (`workspace_id`); the page can change it. */
   get WORKSPACE_ID() {
     return getEnv('VITE_DEMO_WORKSPACE_ID');
   },

@@ -5,12 +5,14 @@ import {
   DialogContent,
   DialogActions,
   Button,
-  TextField,
   Box,
   Alert,
   CircularProgress,
 } from '@mui/material';
 import { organizationService, type Organization } from '../../services/organizationService';
+import { apiErrorMessage } from '../../services/apiClient';
+import { useNameAvailability } from '../../hooks/useNameAvailability';
+import { ResourceNameField } from '../shared/ResourceNameField';
 
 interface CreateOrganizationDialogProps {
   open: boolean;
@@ -22,26 +24,29 @@ export function CreateOrganizationDialog({ open, onClose, onSuccess }: CreateOrg
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const { status, recheck } = useNameAvailability('organization', name);
+
+  const canSubmit = status.state === 'available' && !loading;
 
   const handleNameChange = (value: string) => {
     setName(value);
+    setError(null);
   };
 
   const handleSubmit = async () => {
-    if (!name.trim()) {
-      setError('Organization name is required');
-      return;
-    }
+    if (!canSubmit) return;
 
     setLoading(true);
     setError(null);
 
     try {
-      const org = await organizationService.create({ name: name.trim() });
+      const org = await organizationService.create({ id: name });
       onSuccess(org);
       handleClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create organization');
+      setError(apiErrorMessage(err, 'Failed to create organization'));
+      // Someone may have taken the name since it was checked.
+      recheck();
     } finally {
       setLoading(false);
     }
@@ -60,13 +65,14 @@ export function CreateOrganizationDialog({ open, onClose, onSuccess }: CreateOrg
         <Box sx={{ pt: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
           {error && <Alert severity="error">{error}</Alert>}
 
-          <TextField
-            label="Organization Name"
+          <ResourceNameField
+            label="Organization name"
             value={name}
-            onChange={(e) => handleNameChange(e.target.value)}
-            fullWidth
-            required
-            placeholder="My Company"
+            onChange={handleNameChange}
+            status={status}
+            onRetry={recheck}
+            onSubmit={handleSubmit}
+            placeholder="acme"
             disabled={loading}
             autoFocus
           />
@@ -79,7 +85,7 @@ export function CreateOrganizationDialog({ open, onClose, onSuccess }: CreateOrg
         <Button
           variant="contained"
           onClick={handleSubmit}
-          disabled={loading || !name.trim()}
+          disabled={!canSubmit}
           startIcon={loading ? <CircularProgress size={16} /> : null}
         >
           Create

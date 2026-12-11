@@ -191,7 +191,7 @@ export default function WorkspaceSettingsPage() {
     setIsDeleting(true);
     try {
       await workspaceService.delete(currentOrganization.id, currentWorkspace.id);
-      showSuccess(`Workspace ${currentWorkspace.name} deleted successfully.`);
+      showSuccess(`Workspace ${currentWorkspace.id} deleted successfully.`);
       setWorkspaces(workspaces.filter(p => p.id !== currentWorkspace.id));
       setCurrentWorkspace(null);
       closeDeleteDialog();
@@ -221,7 +221,7 @@ export default function WorkspaceSettingsPage() {
     <Box sx={{ p: { xs: 2, sm: 4, md: 6 }, maxWidth: 860, mx: 'auto' }}>
       <PageHeader
         title="Workspace Settings"
-        description={`Manage settings for ${currentWorkspace.name}.`}
+        description={`Manage settings for ${currentWorkspace.id}.`}
       />
 
       {currentWorkspace.status !== 'ACTIVE' && (
@@ -363,7 +363,7 @@ export default function WorkspaceSettingsPage() {
         </DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ color: 'text.secondary', lineHeight: 1.6 }}>
-            Are you sure you want to delete "{currentWorkspace?.name}"? This will permanently delete this workspace and all of its associated analytics metrics. This action cannot be undone.
+            Are you sure you want to delete "{currentWorkspace?.id}"? This will permanently delete this workspace and all of its associated analytics metrics. This action cannot be undone.
           </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
@@ -387,7 +387,7 @@ export default function WorkspaceSettingsPage() {
         <DialogTitle>
           Invite Member
           <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
-            To Workspace: {currentWorkspace?.name}
+            To Workspace: {currentWorkspace?.id}
           </Typography>
         </DialogTitle>
         <DialogContent>

@@ -15,7 +15,7 @@ interface WorkspaceContextType {
   setCurrentWorkspace: (workspace: Workspace | null) => void;
   loading: boolean;
   refreshWorkspaces: () => Promise<void>;
-  createWorkspace: (name: string) => Promise<Workspace>;
+  createWorkspace: (id: string) => Promise<Workspace>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | null>(null);
@@ -88,7 +88,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setCurrentWorkspace((current) => (current?.id === latest.id ? { ...current, ...latest } : current));
       setWorkspaces((list) => list.map((p) => (p.id === latest.id ? { ...p, ...latest } : p)));
       if (latest.status === 'ACTIVE') {
-        showSuccess(`${latest.name} is ready`);
+        showSuccess(`${latest.id} is ready`);
       }
     } catch (err) {
       console.error('Failed to check workspace status:', err);
@@ -99,9 +99,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     pollStatus,
   );
 
-  const createWorkspace = async (name: string): Promise<Workspace> => {
+  const createWorkspace = async (id: string): Promise<Workspace> => {
     if (!currentOrganization) throw new Error('No organization selected');
-    const workspace = await workspaceService.create(currentOrganization.id, { name });
+    const workspace = await workspaceService.create(currentOrganization.id, { id });
     await refreshWorkspaces();
     handleSetCurrentWorkspace(workspace);
     return workspace;

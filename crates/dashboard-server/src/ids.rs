@@ -1,103 +1,146 @@
-//! Server-side generation of org and workspace slug identifiers.
+//! Validation of user-chosen org and workspace ids.
 //!
-//! [`OrgId`] and [`WorkspaceId`] (in `canonical-event`) validate slugs but
-//! cannot mint them, so this module is the single place that creates new
-//! ones. A generated slug is `{base}-{suffix}`: `base` is the slugified
-//! name (at most [`MAX_BASE_LEN`] chars), `suffix` is [`SUFFIX_LEN`]
-//! random `[a-z0-9]` chars, keeping the total within the 30-char limit
-//! enforced by `canonical_event::is_valid_slug`.
+//! An org's or workspace's id is exactly what its creator typed: there is no
+//! slugifying, no random suffix and no separate display name. An id is
+//! accepted when it is a valid slug ([`canonical_event::is_valid_slug`]), is
+//! not reserved, and no org (or workspace) has ever used it. The first two are
+//! checked here; the last needs the database, so callers check it there.
 
-use canonical_event::{InvalidSlugError, OrgId, WorkspaceId};
-use rand::{Rng, rng};
+use axum::http::StatusCode;
+use canonical_event::{OrgId, WorkspaceId};
+use serde::Serialize;
 
-/// Longest base derived from a name; leaves room for `-` + suffix.
-const MAX_BASE_LEN: usize = 23;
-/// Number of random chars appended to the base.
-const SUFFIX_LEN: usize = 6;
-/// Alphabet of the random suffix.
-const SUFFIX_CHARSET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-/// Base used when a name yields no usable characters.
-const ORG_FALLBACK_BASE: &str = "org";
-/// Base used when a name yields no usable characters.
-const WORKSPACE_FALLBACK_BASE: &str = "workspace";
+/// Ids no org or workspace may take. A workspace's ClickHouse database and
+/// ClickHouse user are both named after its id, and deleting the workspace
+/// drops them, so a workspace called `default` or `system` would take over
+/// (and later drop) ClickHouse's own. Orgs share the list so that one id is
+/// either usable everywhere or nowhere.
+const RESERVED_IDS: &[&str] = &["default", "system"];
 
-/// Generates a new organization id from `name`.
-pub fn generate_org_id(name: &str) -> OrgId {
-    generate(
-        name,
-        ORG_FALLBACK_BASE,
-        <OrgId as TryFrom<String>>::try_from,
-    )
+/// Why an id cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unavailable {
+    /// Not a valid slug.
+    Invalid,
+    /// Collides with infrastructure the platform owns.
+    Reserved,
+    /// Another org (or workspace) has it, possibly a deleted one.
+    Taken,
 }
 
-/// Generates a new workspace id from `name`.
-pub fn generate_workspace_id(name: &str) -> WorkspaceId {
-    generate(
-        name,
-        WORKSPACE_FALLBACK_BASE,
-        <WorkspaceId as TryFrom<String>>::try_from,
-    )
+/// What is being created, for messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Organization,
+    Workspace,
 }
 
-/// Mints `{base}-{suffix}` and converts it with `try_from`.
-///
-/// `slugify` clamps the base to the slug charset and length budget, so the
-/// conversion always succeeds; if it ever did not, the next attempt uses
-/// the always-valid `fallback_base` instead of panicking.
-fn generate<T>(
-    name: &str,
-    fallback_base: &str,
-    try_from: fn(String) -> Result<T, InvalidSlugError>,
-) -> T {
-    let mut base = slugify(name);
-    if base.is_empty() {
-        base = fallback_base.to_owned();
-    }
-    loop {
-        let candidate = format!("{base}-{}", random_suffix());
-        match try_from(candidate) {
-            Ok(id) => return id,
-            Err(_) => base = fallback_base.to_owned(),
+impl Kind {
+    fn noun(self) -> &'static str {
+        match self {
+            Self::Organization => "organization",
+            Self::Workspace => "workspace",
         }
     }
 }
 
-/// ASCII-folds `name` with `deunicode`, lowercases the result (deunicode
-/// romanizes e.g. 東京 to the mixed-case "Dong Jing"), collapses every run
-/// of characters outside `[a-z0-9]` into a single `-`, drops leading digits
-/// (slugs must start with a letter), and truncates to [`MAX_BASE_LEN`].
-fn slugify(name: &str) -> String {
-    let folded = deunicode::deunicode(name).to_lowercase();
-    let mut slug = String::with_capacity(folded.len());
-    let mut pending_dash = false;
-    for ch in folded.chars() {
-        if ch.is_ascii_lowercase() || ch.is_ascii_digit() {
-            if pending_dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            pending_dash = false;
-            slug.push(ch);
-        } else {
-            pending_dash = true;
+impl Unavailable {
+    /// A message for the person who typed `id`. It says "name" because the
+    /// dashboard asks people for a name, which becomes the id.
+    pub fn message(self, kind: Kind, id: &str) -> String {
+        let noun = kind.noun();
+        match self {
+            Self::Invalid => format!(
+                "{} names must be 3-30 characters of lowercase letters, digits and hyphens, \
+                 starting with a letter and ending with a letter or digit",
+                capitalize(noun)
+            ),
+            Self::Reserved => format!("\"{id}\" is reserved; choose another {noun} name"),
+            Self::Taken => format!("The {noun} name \"{id}\" is already taken"),
         }
     }
-    // A pending dash is only emitted after a kept character, so the slug
-    // never starts with '-'; the digit-drop can still expose one, hence the
-    // character set below.
-    let mut base = slug
-        .trim_start_matches(|c: char| c.is_ascii_digit() || c == '-')
-        .to_owned();
-    // `base` is ASCII-only, so byte truncation cannot split a character.
-    base.truncate(MAX_BASE_LEN);
-    base.trim_end_matches('-').to_owned()
+
+    /// 409 when someone else has the id, 400 when nobody can have it.
+    pub fn status(self) -> StatusCode {
+        match self {
+            Self::Taken => StatusCode::CONFLICT,
+            Self::Invalid | Self::Reserved => StatusCode::BAD_REQUEST,
+        }
+    }
 }
 
-/// Builds the random `[a-z0-9]` suffix of a generated slug.
-fn random_suffix() -> String {
-    let mut rng = rng();
-    (0..SUFFIX_LEN)
-        .map(|_| SUFFIX_CHARSET[rng.random_range(0..SUFFIX_CHARSET.len())] as char)
-        .collect()
+/// Checks `id` for a new organization.
+pub fn parse_org_id(id: &str) -> Result<OrgId, Unavailable> {
+    let parsed: OrgId = id.parse().map_err(|_| Unavailable::Invalid)?;
+    if is_reserved(id, None) {
+        return Err(Unavailable::Reserved);
+    }
+    Ok(parsed)
+}
+
+/// Checks `id` for a new workspace. `clickhouse_admin_user` is the account
+/// dashboard-server runs DDL as; a workspace user with that name would be
+/// the admin itself.
+pub fn parse_workspace_id(
+    id: &str,
+    clickhouse_admin_user: &str,
+) -> Result<WorkspaceId, Unavailable> {
+    let parsed: WorkspaceId = id.parse().map_err(|_| Unavailable::Invalid)?;
+    if is_reserved(id, Some(clickhouse_admin_user)) {
+        return Err(Unavailable::Reserved);
+    }
+    Ok(parsed)
+}
+
+fn is_reserved(id: &str, also: Option<&str>) -> bool {
+    RESERVED_IDS.contains(&id) || also == Some(id)
+}
+
+fn capitalize(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// The `?id=` query of the availability endpoints.
+#[derive(Debug, serde::Deserialize)]
+pub struct IdQuery {
+    pub id: String,
+}
+
+/// The answer to "can I use this id?", as the availability endpoints
+/// return it.
+#[derive(Debug, Serialize)]
+pub struct Availability {
+    pub id: String,
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Unavailable>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl Availability {
+    pub fn available(id: String) -> Self {
+        Self {
+            id,
+            available: true,
+            reason: None,
+            message: None,
+        }
+    }
+
+    pub fn unavailable(kind: Kind, id: String, reason: Unavailable) -> Self {
+        let message = reason.message(kind, &id);
+        Self {
+            id,
+            available: false,
+            reason: Some(reason),
+            message: Some(message),
+        }
+    }
 }
 
 #[cfg(test)]

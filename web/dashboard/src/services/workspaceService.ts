@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import type { NameAvailability } from '../utils/resourceName';
 
 /**
  * Where a workspace is in provisioning its infrastructure. Only an `ACTIVE`
@@ -7,9 +8,9 @@ import { apiClient } from './apiClient';
 export type WorkspaceStatus = 'PENDING' | 'CREATING' | 'ERRORED' | 'ACTIVE' | 'DELETING';
 
 export interface Workspace {
+  /** Chosen by its creator; also what the UI shows as its name. */
   id: string;
   organization_id: string | null;
-  name: string;
   status: WorkspaceStatus;
   workspace_token?: string;
   timezone?: string;
@@ -17,12 +18,12 @@ export interface Workspace {
 }
 
 interface CreateWorkspaceRequest {
-  name: string;
+  id: string;
 }
 
+/** The id can't change; only the timezone can. */
 interface UpdateWorkspaceRequest {
-  name?: string;
-  timezone?: string;
+  timezone: string;
 }
 
 interface AddWorkspaceMemberRequest {
@@ -60,6 +61,14 @@ export const workspaceService = {
     return apiClient.post('/workspaces', data, {
       headers: orgHeader(organizationId),
     });
+  },
+
+  /**
+   * Whether `id` can be used for a new workspace: it must follow the id rule
+   * and never have been used, in any organization.
+   */
+  async checkAvailability(id: string): Promise<NameAvailability> {
+    return apiClient.get('/workspaces/availability', { id });
   },
 
   async list(organizationId: string): Promise<Workspace[]> {

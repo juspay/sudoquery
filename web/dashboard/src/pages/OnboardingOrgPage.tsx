@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Box, Typography, Button, Alert, Paper } from '@mui/material';
 import { useOrganization } from '../contexts/OrganizationContext';
-import { OrgNameInput } from '../components/Onboarding/OrgNameInput';
+import { apiErrorMessage } from '../services/apiClient';
+import { useNameAvailability } from '../hooks/useNameAvailability';
+import { ResourceNameField } from '../components/shared/ResourceNameField';
 import { OnboardingProgressStepper } from '../components/Onboarding/OnboardingProgressStepper';
 import { fontFamilyDisplay } from '../theme/tokens';
 
@@ -12,6 +14,9 @@ export default function OnboardingOrgPage() {
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { status, recheck } = useNameAvailability('organization', name);
+
+  const canSubmit = status.state === 'available' && !loading;
 
   const handleChange = (newName: string) => {
     setName(newName);
@@ -19,23 +24,20 @@ export default function OnboardingOrgPage() {
   };
 
   const handleSubmit = async () => {
-    if (!name.trim()) {
-      setError('Please enter an organization name.');
-      return;
-    }
+    if (!canSubmit) return;
     setLoading(true);
     setError(null);
     try {
-      await createOrganization(name.trim());
+      await createOrganization(name);
       navigate('/onboarding/workspace', { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create organization. Please try again.');
+      setError(apiErrorMessage(err, 'Failed to create organization. Please try again.'));
+      // Someone may have taken the name since it was checked.
+      recheck();
     } finally {
       setLoading(false);
     }
   };
-
-  const canSubmit = name.trim().length > 0 && !loading;
 
   return (
     <Box>
@@ -48,14 +50,24 @@ export default function OnboardingOrgPage() {
           Create your organization
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3.5 }}>
-          An organization groups your workspaces and team members. You can change the name later.
+          An organization groups your workspaces and team members. Its name is also its ID in the SDK and API.
         </Typography>
 
         {error && (
           <Alert severity="error" sx={{ mb: 2.5, borderRadius: 1 }}>{error}</Alert>
         )}
 
-        <OrgNameInput value={name} onChange={handleChange} disabled={loading} />
+        <ResourceNameField
+          label="Organization name"
+          value={name}
+          onChange={handleChange}
+          status={status}
+          onRetry={recheck}
+          onSubmit={handleSubmit}
+          placeholder="acme"
+          disabled={loading}
+          autoFocus
+        />
 
         <Button
           variant="contained"

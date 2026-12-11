@@ -4,50 +4,38 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{MAX_SLUG_INSERT_ATTEMPTS, is_unique_violation};
-use crate::ids;
-
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct Organization {
     pub id: OrgId,
-    pub name: String,
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-pub async fn create_organization(pool: &PgPool, name: &str) -> Result<Organization, sqlx::Error> {
-    let mut attempt = 0;
-    loop {
-        let id = ids::generate_org_id(name);
-        attempt += 1;
-        match sqlx::query_as::<_, Organization>(
-            r#"
-            INSERT INTO organizations (id, name)
-            VALUES ($1, $2)
-            RETURNING id, name, deleted_at, created_at, updated_at
-            "#,
-        )
-        .bind(&id)
-        .bind(name)
+/// Inserts an organization with `id`.
+///
+/// # Errors
+/// A unique violation ([`super::is_unique_violation`]) when the id is taken.
+pub async fn create_organization(pool: &PgPool, id: &OrgId) -> Result<Organization, sqlx::Error> {
+    sqlx::query_as::<_, Organization>(
+        r#"
+        INSERT INTO organizations (id)
+        VALUES ($1)
+        RETURNING id, deleted_at, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Whether any organization, deleted ones included, has `id`. Deleted rows
+/// keep their primary key, so their ids can never be reused.
+pub async fn organization_id_exists(pool: &PgPool, id: &OrgId) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = $1)")
+        .bind(id)
         .fetch_one(pool)
         .await
-        {
-            Ok(organization) => return Ok(organization),
-            // A unique violation means the random slug suffix collided with
-            // an existing organization; dropping out of the match retries
-            // with a fresh suffix.
-            Err(err) if attempt < MAX_SLUG_INSERT_ATTEMPTS && is_unique_violation(&err) => {
-                tracing::warn!(
-                    "generated organization slug '{}' collided (attempt {}/{}); regenerating suffix",
-                    id,
-                    attempt,
-                    MAX_SLUG_INSERT_ATTEMPTS
-                );
-            }
-            Err(err) => return Err(err),
-        }
-    }
 }
 
 pub async fn get_organization_by_id(
@@ -56,7 +44,7 @@ pub async fn get_organization_by_id(
 ) -> Result<Option<Organization>, sqlx::Error> {
     sqlx::query_as::<_, Organization>(
         r#"
-        SELECT id, name, deleted_at, created_at, updated_at
+        SELECT id, deleted_at, created_at, updated_at
         FROM organizations
         WHERE id = $1 AND deleted_at IS NULL
         "#,
@@ -84,7 +72,7 @@ pub async fn soft_delete_organization(pool: &PgPool, id: &OrgId) -> Result<(), s
 pub async fn list_active_organizations(pool: &PgPool) -> Result<Vec<Organization>, sqlx::Error> {
     sqlx::query_as::<_, Organization>(
         r#"
-        SELECT id, name, deleted_at, created_at, updated_at
+        SELECT id, deleted_at, created_at, updated_at
         FROM organizations
         WHERE deleted_at IS NULL
         ORDER BY created_at DESC
@@ -109,7 +97,6 @@ pub async fn list_user_organizations(
         r#"
         SELECT DISTINCT ON (o.id)
             o.id,
-            o.name,
             o.deleted_at,
             o.created_at,
             o.updated_at,

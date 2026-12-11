@@ -42,34 +42,10 @@ function getStatusBadgeStyles(status: Invitation['status']) {
 }
 
 function getInvitationScope(invitation: Invitation) {
-  const organizationName = invitation.organization_name?.trim();
-  const workspaceName = invitation.workspace_name?.trim();
-
-  if (organizationName && workspaceName) {
-    return {
-      primary: workspaceName,
-      secondary: organizationName,
-    };
-  }
-
-  if (organizationName) {
-    return {
-      primary: organizationName,
-      secondary: 'Organization invitation',
-    };
-  }
-
-  if (workspaceName) {
-    return {
-      primary: workspaceName,
-      secondary: 'Workspace invitation',
-    };
-  }
-
-  return {
-    primary: invitation.role.startsWith('workspace_') ? 'Workspace invitation' : 'Organization invitation',
-    secondary: undefined,
-  };
+  const label = invitation.invitation_type === 'workspace' ? 'Workspace invitation' : 'Organization invitation';
+  return invitation.target_id
+    ? { primary: invitation.target_id, secondary: label }
+    : { primary: label, secondary: undefined };
 }
 
 function InvitationCard({
